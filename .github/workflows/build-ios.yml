@@ -26,7 +26,7 @@ jobs:
       - name: Build Unsigned iOS App (Xcode)
         working-directory: client/ios/App
         run: |
-          xcodebuild -project App.xcodeproj \
+          xcodebuild -workspace App.xcworkspace \
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
