@@ -117,7 +117,7 @@ export default function App() {
       </aside>
 
       {/* Mobile Top Bar */}
-      <header className="md:hidden sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3 flex items-center justify-between">
+      <header className="md:hidden sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 pt-safe pb-3 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <div className="p-1.5 bg-indigo-600 text-white rounded-lg">
             <GraduationCap className="w-4 h-4" />
