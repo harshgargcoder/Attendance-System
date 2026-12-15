@@ -1,0 +1,16 @@
+{
+  "name": "AttendFlow — Attendance & Leave Portal",
+  "short_name": "AttendFlow",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#4f46e5",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "appId": "com.attendflow.app",
+  "appName": "AttendFlow",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "http",
+    "cleartext": true
+  }
+}
