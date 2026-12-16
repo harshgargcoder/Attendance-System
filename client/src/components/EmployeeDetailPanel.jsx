@@ -12,6 +12,7 @@ import {
 import { api } from '../api';
 import AttendanceCalendar from './AttendanceCalendar';
 import Pagination from './Pagination';
+import { calculateOvertimeMinutes, formatOvertimeLabel } from '../utils/overtime';
 
 function currentMonthISO() {
   const d = new Date();
@@ -148,6 +149,21 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                 {data.summary.effectivePresentDays} Full Day · {data.summary.effectiveHalfDayDays}{' '}
                 Half Day · {data.summary.effectiveAbsentDays} Absent
               </p>
+              {(() => {
+                const totalOt = (data.attendanceRecords || []).reduce(
+                  (sum, r) =>
+                    sum +
+                    (Number(r.overtime_minutes || 0) > 0
+                      ? Number(r.overtime_minutes)
+                      : calculateOvertimeMinutes(r.exit_time)),
+                  0
+                );
+                return (
+                  <p className="text-[11px] font-semibold text-indigo-700 mt-1">
+                    Overtime: {formatOvertimeLabel(totalOt)} (30-min slabs)
+                  </p>
+                );
+              })()}
               {(data.summary.fullDayAdjustment !== 0 ||
                 data.summary.halfDayAdjustment !== 0 ||
                 data.summary.absentAdjustment !== 0) && (
@@ -364,7 +380,22 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                               {rec.entry_time || '—'} → {rec.exit_time || '—'}
                             </td>
                             <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
-                              {formatDuration(rec.worked_minutes)}
+                              <div>{formatDuration(rec.worked_minutes)}</div>
+                              {(() => {
+                                const ot =
+                                  Number(rec.overtime_minutes || 0) > 0
+                                    ? Number(rec.overtime_minutes)
+                                    : calculateOvertimeMinutes(rec.exit_time);
+                                if (ot <= 0) return null;
+                                return (
+                                  <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold text-[10px]">
+                                    OT: {formatOvertimeLabel(ot)}
+                                    {rec.overtime_from && rec.overtime_to
+                                      ? ` (${rec.overtime_from}–${rec.overtime_to})`
+                                      : ''}
+                                  </span>
+                                );
+                              })()}
                             </td>
                             <td className="py-3 px-4 text-slate-600 max-w-[200px]">
                               {rec.gate_pass_out ? (

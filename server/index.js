@@ -253,6 +253,10 @@ app.post('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
       designation = '',
       phone = '',
       password = 'admin123',
+      joiningDate = null,
+      dateOfBirth = null,
+      shiftName = 'General (09:00 - 17:30)',
+      employmentStatus = 'active',
     } = req.body || {};
 
     if (!name || !email || !employeeCode) {
@@ -280,8 +284,14 @@ app.post('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
       return res.status(409).json({ error: `Employee code "${cleanCode}" already exists` });
     }
 
+    const cleanStatus = ['active', 'resigned', 'inactive'].includes(employmentStatus)
+      ? employmentStatus
+      : 'active';
+
     const [info] = await pool.execute(
-      "INSERT INTO users (name, email, password_hash, role, employee_code, department, designation, phone) VALUES (?, ?, ?, 'employee', ?, ?, ?, ?)",
+      `INSERT INTO users
+        (name, email, password_hash, role, employee_code, department, designation, phone, shift_name, employment_status, joining_date, date_of_birth)
+       VALUES (?, ?, ?, 'employee', ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         String(name).trim(),
         cleanEmail,
@@ -290,11 +300,15 @@ app.post('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
         String(department).trim() || 'Engineering',
         String(designation || '').trim(),
         String(phone || '').trim(),
+        String(shiftName || 'General (09:00 - 17:30)').trim(),
+        cleanStatus,
+        joiningDate || null,
+        dateOfBirth || null,
       ]
     );
 
     const [rows] = await pool.execute(
-      'SELECT id, name, email, role, employee_code, department, designation, phone FROM users WHERE id = ?',
+      'SELECT id, name, email, role, employee_code, department, designation, phone, shift_name, employment_status, joining_date, date_of_birth FROM users WHERE id = ?',
       [info.insertId]
     );
     res.status(201).json({ employee: rows[0] });
@@ -762,6 +776,8 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
       gatePassIn,
       gatePassReason,
       gatePassApprovedBy,
+      overtimeFrom,
+      overtimeTo,
       note = '',
     } = req.body || {};
     const targetDate = date ? String(date) : formatDateISO(new Date());
@@ -838,6 +854,11 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
     let lateMinutes = 0;
     let workedMinutes = null;
     let gatePassNoReturnAbsent = false;
+    let finalOvertimeFrom =
+      overtimeFrom !== undefined ? overtimeFrom || null : existing?.overtime_from || null;
+    let finalOvertimeTo =
+      overtimeTo !== undefined ? overtimeTo || null : existing?.overtime_to || null;
+    let overtimeMinutes = Number(existing?.overtime_minutes || 0);
 
     if (finalStatus === 'absent' && req.user.role === 'hr') {
       finalEntryTime = null;
@@ -852,6 +873,9 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
       finalGatePassApprovedBy = '';
       lateMinutes = 0;
       workedMinutes = null;
+      finalOvertimeFrom = null;
+      finalOvertimeTo = null;
+      overtimeMinutes = 0;
     } else {
       const timeFields = [
         ['Lunch Out', finalLunchOut],
@@ -860,6 +884,8 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
         ['Tea In', finalTeaIn],
         ['Gate Pass Out', finalGatePassOut],
         ['Gate Pass In', finalGatePassIn],
+        ['Overtime From', finalOvertimeFrom],
+        ['Overtime To', finalOvertimeTo],
       ];
       for (const [label, val] of timeFields) {
         if (val && parseTimeToMinutes(val) === null) {
@@ -922,6 +948,17 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
       } else if (finalExitTime) {
         return res.status(400).json({ error: 'Please provide entry time before exit time' });
       }
+
+      if (finalOvertimeFrom && finalOvertimeTo) {
+        const otFromMins = parseTimeToMinutes(finalOvertimeFrom);
+        const otToMins = parseTimeToMinutes(finalOvertimeTo);
+        if (otToMins <= otFromMins) {
+          return res.status(400).json({ error: 'Overtime To time must be after Overtime From time' });
+        }
+        overtimeMinutes = Math.floor((otToMins - otFromMins) / 30) * 30;
+      } else if (overtimeFrom !== undefined && overtimeTo !== undefined && !finalOvertimeFrom && !finalOvertimeTo) {
+        overtimeMinutes = 0;
+      }
     }
 
     const effectiveMarkerRole =
@@ -935,8 +972,9 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
       `INSERT INTO attendance
         (employee_id, date, status, entry_time, exit_time, lunch_out, lunch_in, tea_out, tea_in,
          gate_pass_out, gate_pass_in, gate_pass_reason, gate_pass_approved_by,
-         late_minutes, worked_minutes, marked_by, marked_by_role, note)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         late_minutes, worked_minutes, overtime_from, overtime_to, overtime_minutes,
+         marked_by, marked_by_role, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
          status = VALUES(status),
          entry_time = VALUES(entry_time),
@@ -951,6 +989,9 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
          gate_pass_approved_by = VALUES(gate_pass_approved_by),
          late_minutes = VALUES(late_minutes),
          worked_minutes = VALUES(worked_minutes),
+         overtime_from = VALUES(overtime_from),
+         overtime_to = VALUES(overtime_to),
+         overtime_minutes = VALUES(overtime_minutes),
          marked_by = VALUES(marked_by),
          marked_by_role = VALUES(marked_by_role),
          note = VALUES(note),
@@ -971,6 +1012,9 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
         finalGatePassApprovedBy,
         lateMinutes,
         workedMinutes,
+        finalOvertimeFrom,
+        finalOvertimeTo,
+        overtimeMinutes,
         effectiveMarkerId,
         effectiveMarkerRole,
         String(note || existing?.note || '').trim(),
@@ -1392,6 +1436,176 @@ app.patch('/api/leaves/:id/review', requireAuth(pool), requireHR, async (req, re
     );
 
     res.json({ leave: updatedRows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// -------------------- Attendance Corrections --------------------
+app.get('/api/attendance-corrections', requireAuth(pool), async (req, res) => {
+  try {
+    const statusFilter = req.query.status ? String(req.query.status) : null;
+    if (req.user.role === 'employee') {
+      const [rows] = await pool.execute(
+        `SELECT c.*, e.name AS employee_name, e.employee_code, r.name AS reviewed_by_name
+         FROM attendance_corrections c
+         JOIN users e ON e.id = c.employee_id
+         LEFT JOIN users r ON r.id = c.reviewed_by
+         WHERE c.employee_id = ?
+         ORDER BY c.created_at DESC`,
+        [req.user.id]
+      );
+      return res.json({ corrections: rows });
+    }
+
+    let query = `
+      SELECT c.*, e.name AS employee_name, e.employee_code, e.department, r.name AS reviewed_by_name
+      FROM attendance_corrections c
+      JOIN users e ON e.id = c.employee_id
+      LEFT JOIN users r ON r.id = c.reviewed_by
+      WHERE 1=1
+    `;
+    const params = [];
+    if (statusFilter && ['pending', 'approved', 'rejected'].includes(statusFilter)) {
+      query += ' AND c.status = ?';
+      params.push(statusFilter);
+    }
+    query += ' ORDER BY c.created_at DESC LIMIT 200';
+    const [rows] = await pool.execute(query, params);
+    res.json({ corrections: rows });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/attendance-corrections', requireAuth(pool), async (req, res) => {
+  try {
+    const {
+      date,
+      issueType = 'Missing Punch',
+      requestedEntry = null,
+      requestedExit = null,
+      reason = '',
+    } = req.body || {};
+
+    if (!date || !String(reason).trim()) {
+      return res.status(400).json({ error: 'Date and reason are required' });
+    }
+
+    const cleanEntry = requestedEntry ? String(requestedEntry).slice(0, 5) : null;
+    const cleanExit = requestedExit ? String(requestedExit).slice(0, 5) : null;
+
+    const [info] = await pool.execute(
+      `INSERT INTO attendance_corrections
+        (employee_id, date, issue_type, requested_entry, requested_exit, reason, status)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
+      [req.user.id, String(date), String(issueType), cleanEntry, cleanExit, String(reason).trim()]
+    );
+
+    await pool.execute(
+      `INSERT INTO notifications
+        (recipient_role, employee_id, type, title, message, late_minutes, monthly_late_total, is_read)
+       VALUES ('hr', ?, 'info', ?, ?, 0, 0, 0)`,
+      [
+        req.user.id,
+        `Attendance Correction Request: ${req.user.name} (${req.user.employee_code || 'EMP'})`,
+        `${req.user.name} requested a correction for ${date} (${issueType}): ${String(reason).trim()}`,
+      ]
+    );
+
+    const [rows] = await pool.execute(
+      `SELECT c.*, e.name AS employee_name, e.employee_code
+       FROM attendance_corrections c
+       JOIN users e ON e.id = c.employee_id
+       WHERE c.id = ?`,
+      [info.insertId]
+    );
+
+    broadcastToHR({ type: 'attendance_updated', employeeName: req.user.name });
+    res.status(201).json({ correction: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/attendance-corrections/:id/review', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    const corrId = Number(req.params.id);
+    const { status, reviewNote = '' } = req.body || {};
+    if (!['approved', 'rejected'].includes(status)) {
+      return res.status(400).json({ error: 'Review status must be approved or rejected' });
+    }
+
+    const [existing] = await pool.execute('SELECT * FROM attendance_corrections WHERE id = ?', [corrId]);
+    if (existing.length === 0) {
+      return res.status(404).json({ error: 'Attendance correction request not found' });
+    }
+    const corr = existing[0];
+
+    await pool.execute(
+      `UPDATE attendance_corrections
+       SET status = ?, reviewed_by = ?, review_note = ?, reviewed_at = CURRENT_TIMESTAMP
+       WHERE id = ?`,
+      [status, req.user.id, String(reviewNote || '').trim(), corrId]
+    );
+
+    if (status === 'approved') {
+      const [attRows] = await pool.execute(
+        'SELECT * FROM attendance WHERE employee_id = ? AND date = ? LIMIT 1',
+        [corr.employee_id, corr.date]
+      );
+      const prev = attRows[0] || null;
+      const finalEntry = corr.requested_entry || prev?.entry_time || null;
+      const finalExit = corr.requested_exit || prev?.exit_time || null;
+
+      const shiftStartMins = parseTimeToMinutes(SHIFT_START_TIME) ?? 540;
+      const entryMins = parseTimeToMinutes(finalEntry);
+      const exitMins = parseTimeToMinutes(finalExit);
+      const lateMinutes = entryMins !== null && entryMins > shiftStartMins ? entryMins - shiftStartMins : 0;
+      const workedMinutes =
+        entryMins !== null && exitMins !== null && exitMins >= entryMins ? exitMins - entryMins : prev?.worked_minutes ?? null;
+      const attStatus = workedMinutes !== null && workedMinutes <= 240 ? 'half_day' : 'present';
+      const noteText = `Correction approved (${corr.issue_type}): ${corr.reason}`.slice(0, 250);
+
+      await pool.execute(
+        `INSERT INTO attendance
+          (employee_id, date, status, entry_time, exit_time, late_minutes, worked_minutes, marked_by, marked_by_role, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'hr', ?)
+         ON DUPLICATE KEY UPDATE
+           status = VALUES(status),
+           entry_time = VALUES(entry_time),
+           exit_time = VALUES(exit_time),
+           late_minutes = VALUES(late_minutes),
+           worked_minutes = VALUES(worked_minutes),
+           marked_by = VALUES(marked_by),
+           marked_by_role = 'hr',
+           note = VALUES(note)`,
+        [
+          corr.employee_id,
+          corr.date,
+          attStatus,
+          finalEntry,
+          finalExit,
+          lateMinutes,
+          workedMinutes,
+          req.user.id,
+          noteText,
+        ]
+      );
+
+      broadcastToHR({ type: 'attendance_updated' });
+    }
+
+    const [updatedRows] = await pool.execute(
+      `SELECT c.*, e.name AS employee_name, e.employee_code, e.department, r.name AS reviewed_by_name
+       FROM attendance_corrections c
+       JOIN users e ON e.id = c.employee_id
+       LEFT JOIN users r ON r.id = c.reviewed_by
+       WHERE c.id = ?`,
+      [corrId]
+    );
+
+    res.json({ correction: updatedRows[0] });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -1823,19 +2037,26 @@ app.get('/api/dashboard/stats', requireAuth(pool), async (req, res) => {
           early_minutes: shiftEndMins - parseTimeToMinutes(r.exit_time),
         }));
 
-      // Overtime Summary (for current month or today)
+      // Overtime Summary (for current month: explicit overtime range or exit > shift end, 30-min slabs)
       const [overtimeRows] = await pool.execute(
-        `SELECT a.employee_id AS id, u.name, u.employee_code, u.department, a.date, a.exit_time, a.worked_minutes
+        `SELECT a.employee_id AS id, u.name, u.employee_code, u.department, a.date, a.exit_time, a.worked_minutes,
+                a.overtime_from, a.overtime_to, a.overtime_minutes
          FROM attendance a
          JOIN users u ON u.id = a.employee_id
-         WHERE DATE_FORMAT(a.date, '%Y-%m') = ? AND a.exit_time IS NOT NULL`,
+         WHERE DATE_FORMAT(a.date, '%Y-%m') = ?
+           AND (a.overtime_minutes > 0 OR a.exit_time IS NOT NULL)
+         ORDER BY a.date DESC, a.id DESC`,
         [currentMonth]
       );
       const overtimeMap = new Map();
+      const overtimeEntries = [];
       for (const row of overtimeRows) {
         const exitM = parseTimeToMinutes(row.exit_time);
-        if (exitM !== null && exitM > shiftEndMins) {
-          const extra = exitM - shiftEndMins;
+        const explicitOt = Number(row.overtime_minutes || 0);
+        const fallbackOt =
+          exitM !== null && exitM > shiftEndMins ? Math.floor((exitM - shiftEndMins) / 30) * 30 : 0;
+        const otMins = explicitOt > 0 ? explicitOt : fallbackOt;
+        if (otMins > 0) {
           const cur = overtimeMap.get(row.id) || {
             id: row.id,
             name: row.name,
@@ -1844,9 +2065,20 @@ app.get('/api/dashboard/stats', requireAuth(pool), async (req, res) => {
             overtime_minutes: 0,
             days: 0,
           };
-          cur.overtime_minutes += extra;
+          cur.overtime_minutes += otMins;
           cur.days += 1;
           overtimeMap.set(row.id, cur);
+          overtimeEntries.push({
+            id: `${row.id}-${row.date}`,
+            employee_id: row.id,
+            name: row.name,
+            employee_code: row.employee_code,
+            department: row.department,
+            date: row.date,
+            overtime_from: row.overtime_from || SHIFT_END_TIME,
+            overtime_to: row.overtime_to || row.exit_time,
+            overtime_minutes: otMins,
+          });
         }
       }
       const overtimeList = Array.from(overtimeMap.values()).sort(
@@ -2104,6 +2336,7 @@ app.get('/api/dashboard/stats', requireAuth(pool), async (req, res) => {
           todayAttendanceList,
           departmentStats,
           overtimeList,
+          overtimeEntries: overtimeEntries.slice(0, 12),
           shiftStats,
           upcomingHolidays,
           upcomingEvents: upcomingEvents.slice(0, 8),
@@ -2127,11 +2360,18 @@ app.get('/api/dashboard/stats', requireAuth(pool), async (req, res) => {
     const [todayRows] = await pool.execute(
       `SELECT status, entry_time, exit_time, lunch_out, lunch_in, tea_out, tea_in,
               gate_pass_out, gate_pass_in, gate_pass_reason, gate_pass_approved_by,
-              late_minutes, worked_minutes, marked_by_role
+              late_minutes, worked_minutes, overtime_from, overtime_to, overtime_minutes, marked_by_role
        FROM attendance WHERE employee_id = ? AND date = ?`,
       [req.user.id, today]
     );
     const todayRecord = todayRows[0];
+
+    const [[myOvertimeAgg]] = await pool.execute(
+      `SELECT COALESCE(SUM(overtime_minutes), 0) AS total_ot
+       FROM attendance
+       WHERE employee_id = ? AND DATE_FORMAT(date, '%Y-%m') = ?`,
+      [req.user.id, currentMonth]
+    );
 
     const monthlyLateSummary = await getMonthlyLateSummary(pool, req.user.id, today);
 
@@ -2230,6 +2470,10 @@ app.get('/api/dashboard/stats', requireAuth(pool), async (req, res) => {
         todayLateMinutes: Number(todayRecord?.late_minutes || 0),
         todayWorkedMinutes:
           todayRecord?.worked_minutes != null ? Number(todayRecord.worked_minutes) : null,
+        todayOvertimeFrom: todayRecord?.overtime_from || null,
+        todayOvertimeTo: todayRecord?.overtime_to || null,
+        todayOvertimeMinutes: Number(todayRecord?.overtime_minutes || 0),
+        monthlyOvertimeMinutes: Number(myOvertimeAgg?.total_ot || 0),
         todayMarkedByRole: todayRecord?.marked_by_role || null,
         pendingLeaves: Number(leaveCounts.pending || 0),
         approvedLeaves: Number(leaveCounts.approved || 0),

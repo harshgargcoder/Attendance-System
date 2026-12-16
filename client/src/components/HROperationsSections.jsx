@@ -16,6 +16,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { api } from '../api';
+import { formatOvertimeLabel } from '../utils/overtime';
 
 function formatDuration(mins) {
   if (mins == null) return '—';
@@ -47,6 +48,7 @@ export default function HROperationsSections({
     todayAttendanceList = [],
     departmentStats = [],
     overtimeList = [],
+    overtimeEntries = [],
     shiftStats = [],
     upcomingHolidays = [],
     upcomingEvents = [],
@@ -396,20 +398,22 @@ export default function HROperationsSections({
             <Timer className="w-4 h-4 text-emerald-600" />
             <h3 className="text-sm font-bold text-slate-900">Overtime Summary ({currentMonth})</h3>
           </div>
-          {overtimeList.length === 0 ? (
+          {overtimeEntries.length === 0 && overtimeList.length === 0 ? (
             <p className="text-xs text-slate-500">No overtime logged past 05:30 PM this month.</p>
           ) : (
-            <div className="divide-y divide-slate-100 max-h-52 overflow-y-auto">
-              {overtimeList.map((o) => (
-                <div key={o.id} className="py-2 flex items-center justify-between text-xs">
-                  <div>
-                    <p className="font-semibold text-slate-900">{o.name}</p>
-                    <p className="text-[11px] text-slate-500">
-                      {o.employee_code} · {o.days} day(s)
+            <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
+              {(overtimeEntries.length > 0 ? overtimeEntries : overtimeList).map((o) => (
+                <div key={o.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900 truncate">{o.name}</p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {o.employee_code}
+                      {o.date ? ` · ${o.date}` : ` · ${o.days} day(s)`}
+                      {o.overtime_from && o.overtime_to ? ` · ${o.overtime_from} – ${o.overtime_to}` : ''}
                     </p>
                   </div>
-                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">
-                    +{formatDuration(o.overtime_minutes)}
+                  <span className="shrink-0 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">
+                    +{formatOvertimeLabel(o.overtime_minutes)}
                   </span>
                 </div>
               ))}

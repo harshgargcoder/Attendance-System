@@ -127,6 +127,18 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ status, reviewNote }),
     }),
+  getAttendanceCorrections: (status) =>
+    request(`/api/attendance-corrections${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  createAttendanceCorrection: (payload) =>
+    request('/api/attendance-corrections', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  reviewAttendanceCorrection: (id, status, reviewNote = '') =>
+    request(`/api/attendance-corrections/${id}/review`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, reviewNote }),
+    }),
   getHolidays: () => request('/api/holidays'),
   createHoliday: (payload) =>
     request('/api/holidays', {

@@ -13,6 +13,11 @@ import {
   Upload,
   UserPlus,
   RotateCcw,
+  Briefcase,
+  Settings,
+  Info,
+  Save,
+  ArrowLeft,
 } from 'lucide-react';
 import { api } from '../api';
 import Pagination from './Pagination';
@@ -41,15 +46,26 @@ export default function EmployeeManagementView() {
   const [page, setPage] = useState(1);
 
   // Add Employee form
-  const [newEmp, setNewEmp] = useState({
+  const defaultNewEmp = {
     name: '',
     employeeCode: '',
     email: '',
-    department: 'Engineering',
-    designation: '',
+    department: 'Production',
+    designation: 'Production Supervisor',
     phone: '',
+    dateOfBirth: '',
+    gender: 'Male',
+    empRole: 'Supervisor',
+    joiningDate: new Date().toISOString().slice(0, 10),
+    employmentType: 'Full Time',
+    shiftName: 'General (09:00 - 17:30)',
+    overtimePolicy: '30-min Slabs',
+    employmentStatus: 'active',
+    reportingTo: '',
+    remarks: '',
     password: 'admin123',
-  });
+  };
+  const [newEmp, setNewEmp] = useState(defaultNewEmp);
   const [saving, setSaving] = useState(false);
 
   // Inline Edit Employee state
@@ -168,32 +184,42 @@ export default function EmployeeManagementView() {
     }
   };
 
-  const handleCreateEmployee = async (e) => {
-    e.preventDefault();
+  const submitNewEmployee = async (keepOpen = false) => {
     setSaving(true);
     setMessage('');
     setError('');
     try {
-      const res = await api.createEmployee(newEmp);
-      setMessage(
-        `Added ${res.employee.name} (${res.employee.employee_code}). Employee can now log in.`
-      );
-      setNewEmp({
-        name: '',
-        employeeCode: '',
-        email: '',
-        department: 'Engineering',
-        designation: '',
-        phone: '',
-        password: 'admin123',
+      const res = await api.createEmployee({
+        name: newEmp.name,
+        email: newEmp.email,
+        employeeCode: newEmp.employeeCode,
+        department: newEmp.department,
+        designation: newEmp.designation,
+        phone: newEmp.phone,
+        password: newEmp.password,
+        joiningDate: newEmp.joiningDate || null,
+        dateOfBirth: newEmp.dateOfBirth || null,
+        shiftName: newEmp.shiftName,
+        employmentStatus: newEmp.employmentStatus,
       });
-      setActiveTab('directory');
+      setMessage(
+        `Added ${res.employee.name} (${res.employee.employee_code}). Employee can now log in with password "${newEmp.password}".`
+      );
+      setNewEmp(defaultNewEmp);
+      if (!keepOpen) {
+        setActiveTab('directory');
+      }
       await loadEmployees();
     } catch (err) {
       setError(err.message);
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleCreateEmployee = async (e) => {
+    e.preventDefault();
+    await submitNewEmployee(false);
   };
 
   const handleBulkUpload = async (e) => {
@@ -655,75 +681,369 @@ export default function EmployeeManagementView() {
 
       {/* Tab 2: Add Employee */}
       {activeTab === 'add' && (
-        <form
-          onSubmit={handleCreateEmployee}
-          className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4"
-        >
-          <div className="flex items-center gap-2">
-            <UserPlus className="w-4 h-4 text-indigo-600" />
-            <h3 className="text-sm font-bold text-slate-900">Add New Employee</h3>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <input
-              type="text"
-              required
-              value={newEmp.name}
-              onChange={(e) => setNewEmp({ ...newEmp, name: e.target.value })}
-              placeholder="Full Name *"
-              className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
-            />
-            <input
-              type="text"
-              required
-              value={newEmp.employeeCode}
-              onChange={(e) => setNewEmp({ ...newEmp, employeeCode: e.target.value })}
-              placeholder="Employee Code * (e.g. YY-106)"
-              className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold"
-            />
-            <input
-              type="email"
-              required
-              value={newEmp.email}
-              onChange={(e) => setNewEmp({ ...newEmp, email: e.target.value })}
-              placeholder="Email *"
-              className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
-            />
-            <input
-              type="text"
-              value={newEmp.department}
-              onChange={(e) => setNewEmp({ ...newEmp, department: e.target.value })}
-              placeholder="Department"
-              className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
-            />
-            <input
-              type="text"
-              value={newEmp.designation}
-              onChange={(e) => setNewEmp({ ...newEmp, designation: e.target.value })}
-              placeholder="Designation"
-              className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
-            />
-            <input
-              type="text"
-              value={newEmp.phone}
-              onChange={(e) => setNewEmp({ ...newEmp, phone: e.target.value })}
-              placeholder="Phone"
-              className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
-            />
-            <input
-              type="text"
-              required
-              value={newEmp.password}
-              onChange={(e) => setNewEmp({ ...newEmp, password: e.target.value })}
-              placeholder="Temp Password"
-              className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
-            />
+        <form onSubmit={handleCreateEmployee} className="space-y-4">
+          {/* Header with Back Arrow */}
+          <div className="flex items-center gap-3">
             <button
-              type="submit"
-              disabled={saving}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+              type="button"
+              onClick={() => setActiveTab('directory')}
+              className="w-9 h-9 rounded-xl border border-slate-200 bg-white flex items-center justify-center text-slate-600 hover:bg-slate-50"
+              title="Back to Employee Directory"
             >
-              {saving ? 'Creating...' : 'Create Employee'}
+              <ArrowLeft className="w-4 h-4" />
             </button>
+            <div>
+              <h3 className="text-lg font-bold text-slate-900">Add New Employee</h3>
+              <p className="text-xs text-slate-500">
+                Create a new employee record with role, department and designation details.
+              </p>
+            </div>
+          </div>
+
+          {/* Personal Details + Initial Avatar Preview (no photo upload) */}
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+            <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-sm">
+              <div className="px-5 py-3 bg-indigo-50/70 border-b border-indigo-100 flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-indigo-600" />
+                <h4 className="text-xs font-bold text-slate-900">Personal Details</h4>
+              </div>
+              <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Full Name <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newEmp.name}
+                    onChange={(e) => setNewEmp({ ...newEmp, name: e.target.value })}
+                    placeholder="e.g. Rohan Verma"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Employee Code <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newEmp.employeeCode}
+                    onChange={(e) => setNewEmp({ ...newEmp, employeeCode: e.target.value })}
+                    placeholder="e.g. YY-109"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold uppercase focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Email <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={newEmp.email}
+                    onChange={(e) => setNewEmp({ ...newEmp, email: e.target.value })}
+                    placeholder="rohan@company.com"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Phone <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={newEmp.phone}
+                    onChange={(e) => setNewEmp({ ...newEmp, phone: e.target.value })}
+                    placeholder="+91 98765 43210"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Date of Birth
+                  </label>
+                  <input
+                    type="date"
+                    value={newEmp.dateOfBirth}
+                    onChange={(e) => setNewEmp({ ...newEmp, dateOfBirth: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">
+                    Gender
+                  </label>
+                  <div className="flex items-center gap-4 pt-1 text-xs text-slate-700">
+                    {['Male', 'Female', 'Other'].map((g) => (
+                      <label key={g} className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="gender"
+                          checked={newEmp.gender === g}
+                          onChange={() => setNewEmp({ ...newEmp, gender: g })}
+                          className="accent-indigo-600"
+                        />
+                        <span>{g}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Read-only Initial Badge Card (no profile photo upload) */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col items-center justify-center text-center gap-2">
+              <div className="w-16 h-16 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xl flex items-center justify-center border-2 border-indigo-200">
+                {(newEmp.name || 'E').trim().charAt(0).toUpperCase()}
+              </div>
+              <p className="text-xs font-bold text-slate-900 truncate max-w-full">
+                {newEmp.name || 'New Employee'}
+              </p>
+              <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">
+                {newEmp.employeeCode ? newEmp.employeeCode.toUpperCase() : 'YY-XXX'}
+              </span>
+              <p className="text-[11px] text-slate-400">Initial-letter avatar</p>
+            </div>
+          </div>
+
+          {/* Employment Details + About these fields */}
+          <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+            <div className="lg:col-span-3 bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-sm">
+              <div className="px-5 py-3 bg-indigo-50/70 border-b border-indigo-100 flex items-center gap-2">
+                <Briefcase className="w-4 h-4 text-indigo-600" />
+                <h4 className="text-xs font-bold text-slate-900">Employment Details</h4>
+              </div>
+              <div className="p-5 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Role <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={newEmp.empRole}
+                    onChange={(e) => setNewEmp({ ...newEmp, empRole: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option>Employee</option>
+                    <option>Supervisor</option>
+                    <option>Team Leader</option>
+                    <option>Manager</option>
+                    <option>Department Head</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Department <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={newEmp.department}
+                    onChange={(e) => setNewEmp({ ...newEmp, department: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option>Production</option>
+                    <option>Engineering</option>
+                    <option>Operations</option>
+                    <option>Sales</option>
+                    <option>Quality</option>
+                    <option>Maintenance</option>
+                    <option>Design</option>
+                    <option>Product</option>
+                    <option>Finance</option>
+                    <option>Human Resources</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Designation <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={newEmp.designation}
+                    onChange={(e) => setNewEmp({ ...newEmp, designation: e.target.value })}
+                    placeholder="e.g. Production Supervisor"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Date of Joining <span className="text-rose-500">*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={newEmp.joiningDate}
+                    onChange={(e) => setNewEmp({ ...newEmp, joiningDate: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Employment Type
+                  </label>
+                  <select
+                    value={newEmp.employmentType}
+                    onChange={(e) => setNewEmp({ ...newEmp, employmentType: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option>Full Time</option>
+                    <option>Part Time</option>
+                    <option>Contract</option>
+                    <option>Intern</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Shift <span className="text-rose-500">*</span>
+                  </label>
+                  <select
+                    value={newEmp.shiftName}
+                    onChange={(e) => setNewEmp({ ...newEmp, shiftName: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="General (09:00 - 17:30)">General Shift (09:00 AM - 05:30 PM)</option>
+                    <option value="Morning (06:00 - 14:30)">Morning Shift (06:00 AM - 02:30 PM)</option>
+                    <option value="Night (22:00 - 06:30)">Night Shift (10:00 PM - 06:30 AM)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Overtime Calculation
+                  </label>
+                  <select
+                    value={newEmp.overtimePolicy}
+                    onChange={(e) => setNewEmp({ ...newEmp, overtimePolicy: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="30-min Slabs">Enabled (30 min, 1 hr, 1 hr 30 min, 2 hr...)</option>
+                    <option value="Not Applicable">Not Applicable</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-indigo-50/40 rounded-2xl border border-indigo-100 p-4 space-y-2 text-[11px] text-slate-600">
+              <div className="flex items-center gap-1.5 font-bold text-slate-900 text-xs">
+                <Info className="w-4 h-4 text-indigo-600" />
+                <span>About these fields</span>
+              </div>
+              <p>
+                <strong>Role:</strong> Employee, Supervisor, Team Leader, Manager, Department Head
+              </p>
+              <p>
+                <strong>Department:</strong> Production, Engineering, Sales, Quality, Maintenance
+              </p>
+              <p>
+                <strong>Designation:</strong> Employee&apos;s job title, e.g., Production Supervisor, Software Engineer
+              </p>
+              <p>
+                <strong>Overtime:</strong> Calculated in 30-min slabs after 05:30 PM (30m, 1h, 1h 30m, 2h...)
+              </p>
+            </div>
+          </div>
+
+          {/* Access & Other Details */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-sm">
+            <div className="px-5 py-3 bg-indigo-50/70 border-b border-indigo-100 flex items-center gap-2">
+              <Settings className="w-4 h-4 text-indigo-600" />
+              <h4 className="text-xs font-bold text-slate-900">Access &amp; Other Details</h4>
+            </div>
+            <div className="p-5 grid grid-cols-1 sm:grid-cols-4 gap-4 items-start">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-2">Status</label>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setNewEmp({
+                      ...newEmp,
+                      employmentStatus: newEmp.employmentStatus === 'active' ? 'inactive' : 'active',
+                    })
+                  }
+                  className="inline-flex items-center gap-2.5"
+                >
+                  <span
+                    className={`w-10 h-5 rounded-full p-0.5 transition flex items-center ${
+                      newEmp.employmentStatus === 'active' ? 'bg-indigo-600 justify-end' : 'bg-slate-300 justify-start'
+                    }`}
+                  >
+                    <span className="w-4 h-4 rounded-full bg-white shadow" />
+                  </span>
+                  <span className="text-xs font-semibold text-slate-800 capitalize">
+                    {newEmp.employmentStatus}
+                  </span>
+                </button>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Temp Password <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newEmp.password}
+                  onChange={(e) => setNewEmp({ ...newEmp, password: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Reporting To (Optional)
+                </label>
+                <select
+                  value={newEmp.reportingTo}
+                  onChange={(e) => setNewEmp({ ...newEmp, reportingTo: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                >
+                  <option value="">Select employee</option>
+                  {employees.map((emp) => (
+                    <option key={emp.id} value={emp.employee_code}>
+                      {emp.name} ({emp.employee_code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Remarks (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={newEmp.remarks}
+                  onChange={(e) => setNewEmp({ ...newEmp, remarks: e.target.value })}
+                  placeholder="Additional notes (e.g. location)"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Footer Actions */}
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('directory')}
+              className="px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => submitNewEmployee(true)}
+                className="px-4 py-2.5 rounded-xl border border-indigo-200 bg-white text-xs font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-60"
+              >
+                Save &amp; Add Another
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm disabled:opacity-60"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {saving ? 'Creating...' : 'Create Employee'}
+              </button>
+            </div>
           </div>
         </form>
       )}

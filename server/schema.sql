@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS attendance (
   gate_pass_approved_by VARCHAR(120) DEFAULT '',
   late_minutes INT NOT NULL DEFAULT 0,
   worked_minutes INT NULL,
+  overtime_from VARCHAR(5) NULL,
+  overtime_to VARCHAR(5) NULL,
+  overtime_minutes INT NOT NULL DEFAULT 0,
   marked_by INT NOT NULL,
   marked_by_role ENUM('hr', 'employee') NOT NULL,
   note VARCHAR(255) DEFAULT '',
@@ -116,4 +119,21 @@ CREATE TABLE IF NOT EXISTS company_settings (
   settings_json JSON NOT NULL,
   updated_by INT NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS attendance_corrections (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  employee_id INT NOT NULL,
+  date DATE NOT NULL,
+  issue_type VARCHAR(80) NOT NULL,
+  requested_entry VARCHAR(5) NULL,
+  requested_exit VARCHAR(5) NULL,
+  reason TEXT NOT NULL,
+  status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+  reviewed_by INT NULL,
+  review_note VARCHAR(255) DEFAULT '',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  reviewed_at TIMESTAMP NULL,
+  CONSTRAINT fk_corr_employee FOREIGN KEY (employee_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_corr_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
 );

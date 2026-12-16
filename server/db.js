@@ -158,6 +158,21 @@ async function migrateExistingSchema(pool, database) {
       'ALTER TABLE attendance ADD COLUMN worked_minutes INT NULL AFTER late_minutes'
     );
   }
+  if (!(await columnExists(pool, database, 'attendance', 'overtime_from'))) {
+    await pool.query(
+      'ALTER TABLE attendance ADD COLUMN overtime_from VARCHAR(5) NULL AFTER worked_minutes'
+    );
+  }
+  if (!(await columnExists(pool, database, 'attendance', 'overtime_to'))) {
+    await pool.query(
+      'ALTER TABLE attendance ADD COLUMN overtime_to VARCHAR(5) NULL AFTER overtime_from'
+    );
+  }
+  if (!(await columnExists(pool, database, 'attendance', 'overtime_minutes'))) {
+    await pool.query(
+      'ALTER TABLE attendance ADD COLUMN overtime_minutes INT NOT NULL DEFAULT 0 AFTER overtime_to'
+    );
+  }
 
   if (!(await columnExists(pool, database, 'holidays', 'applicable_to'))) {
     await pool.query(
@@ -272,6 +287,9 @@ export async function initDatabase() {
       gate_pass_approved_by VARCHAR(120) DEFAULT '',
       late_minutes INT NOT NULL DEFAULT 0,
       worked_minutes INT NULL,
+      overtime_from VARCHAR(5) NULL,
+      overtime_to VARCHAR(5) NULL,
+      overtime_minutes INT NOT NULL DEFAULT 0,
       marked_by INT NOT NULL,
       marked_by_role ENUM('hr', 'employee') NOT NULL,
       note VARCHAR(255) DEFAULT '',
@@ -368,6 +386,25 @@ export async function initDatabase() {
     )
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS attendance_corrections (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      employee_id INT NOT NULL,
+      date DATE NOT NULL,
+      issue_type VARCHAR(80) NOT NULL,
+      requested_entry VARCHAR(5) NULL,
+      requested_exit VARCHAR(5) NULL,
+      reason TEXT NOT NULL,
+      status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+      reviewed_by INT NULL,
+      review_note VARCHAR(255) DEFAULT '',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      reviewed_at TIMESTAMP NULL,
+      CONSTRAINT fk_corr_employee FOREIGN KEY (employee_id) REFERENCES users(id) ON DELETE CASCADE,
+      CONSTRAINT fk_corr_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+    )
+  `);
+
   await migrateExistingSchema(pool, database);
 
   // Seed default upcoming holidays if empty
@@ -425,70 +462,160 @@ export async function initDatabase() {
 
 async function seedDatabase(pool) {
   const hrHash = hashPassword('hr123');
-  const employeeHash = hashPassword('admin123');
 
   const [hrRes] = await pool.execute(
-    'INSERT INTO users (name, email, password_hash, role, employee_code, department) VALUES (?, ?, ?, ?, ?, ?)',
-    ['Elena Vance', 'hr@company.com', hrHash, 'hr', 'HR-001', 'Human Resources']
+    'INSERT INTO users (name, email, password_hash, role, employee_code, department, designation, phone, shift_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ['Elena Vance', 'hr@company.com', hrHash, 'hr', 'HR-001', 'Human Resources', 'HR Manager', '+91 98765 43210', 'General (09:00 - 17:30)']
   );
-  const hrId = hrRes.insertId;
+  await seedEmployeesWithTwoWeeks(pool, hrRes.insertId);
+}
+
+export async function seedEmployeesWithTwoWeeks(pool, hrId) {
+  const employeeHash = hashPassword('admin123');
+  const today = new Date();
 
   const employees = [
-    ['Alex Rivera', 'alex@company.com', 'YY-101', 'Engineering'],
-    ['Priya Patel', 'priya@company.com', 'YY-102', 'Engineering'],
-    ['Marcus Chen', 'marcus@company.com', 'YY-103', 'Product'],
-    ['Sofia Kim', 'sofia@company.com', 'YY-104', 'Design'],
-    ["Liam O'Connor", 'liam@company.com', 'YY-105', 'Engineering'],
+    ['Aarav Sharma', 'aarav@company.com', 'YY-101', 'Engineering', 'Software Engineer', '+91 98101 11201', 'General (09:00 - 17:30)', '2024-02-12', '1996-04-18'],
+    ['Ananya Verma', 'ananya@company.com', 'YY-102', 'Engineering', 'QA Analyst', '+91 98101 11202', 'General (09:00 - 17:30)', '2024-03-04', '1997-08-22'],
+    ['Rohan Kulkarni', 'rohan@company.com', 'YY-103', 'Operations', 'Production Supervisor', '+91 98101 11203', 'Morning (06:00 - 14:30)', '2023-11-15', '1994-01-09'],
+    ['Meera Nair', 'meera@company.com', 'YY-104', 'Design', 'UI/UX Designer', '+91 98101 11204', 'General (09:00 - 17:30)', '2024-05-20', '1998-11-30'],
+    ['Kabir Malhotra', 'kabir@company.com', 'YY-105', 'Engineering', 'Backend Developer', '+91 98101 11205', 'General (09:00 - 17:30)', '2024-01-08', '1995-07-14'],
+    ['Sneha Iyer', 'sneha@company.com', 'YY-106', 'Product', 'Product Analyst', '+91 98101 11206', 'General (09:00 - 17:30)', '2024-06-10', '1997-03-25'],
+    ['Vikram Singh', 'vikram@company.com', 'YY-107', 'Maintenance', 'Maintenance Technician', '+91 98101 11207', 'Morning (06:00 - 14:30)', '2023-09-01', '1992-12-05'],
+    ['Divya Joshi', 'divya@company.com', 'YY-108', 'Finance', 'Accounts Executive', '+91 98101 11208', 'General (09:00 - 17:30)', '2024-04-15', '1996-09-11'],
   ];
 
   const employeeIds = [];
-  for (const [name, email, code, dept] of employees) {
+  for (const [name, email, code, dept, designation, phone, shiftName, joiningDate, dob] of employees) {
     const [res] = await pool.execute(
-      'INSERT INTO users (name, email, password_hash, role, employee_code, department) VALUES (?, ?, ?, ?, ?, ?)',
-      [name, email, employeeHash, 'employee', code, dept]
+      `INSERT INTO users
+        (name, email, password_hash, role, employee_code, department, designation, phone, shift_name, employment_status, joining_date, date_of_birth)
+       VALUES (?, ?, ?, 'employee', ?, ?, ?, ?, ?, 'active', ?, ?)`,
+      [name, email, employeeHash, code, dept, designation, phone, shiftName, joiningDate, dob]
     );
-    employeeIds.push(res.insertId);
+    employeeIds.push({ id: res.insertId, name, code });
   }
 
-  const today = new Date();
-  for (let daysAgo = 13; daysAgo >= 1; daysAgo--) {
+  const gatePassReasons = [
+    ['Bank work nearby', 'Elena Vance'],
+    ['Personal medical checkup', 'Elena Vance'],
+    ['Client document drop-off', 'Elena Vance'],
+    ['Family emergency errand', 'Elena Vance'],
+  ];
+
+  const monthlyLateTotals = new Map();
+
+  for (let daysAgo = 14; daysAgo >= 1; daysAgo--) {
     const d = new Date(today);
     d.setDate(today.getDate() - daysAgo);
-    if (d.getDay() === 0) continue;
+    if (d.getDay() === 0) continue; // Skip Sundays
     const dateStr = formatDateISO(d);
 
     for (let idx = 0; idx < employeeIds.length; idx++) {
-      const eid = employeeIds[idx];
-      const isAbsent = (daysAgo + idx * 3) % 9 === 0;
-      const isHalfDay = !isAbsent && idx === 2 && daysAgo === 3;
+      const emp = employeeIds[idx];
+      const isAbsent = (daysAgo + idx * 3) % 11 === 0;
+      const isHalfDay = !isAbsent && ((idx === 2 && daysAgo === 4) || (idx === 5 && daysAgo === 9));
+      const hasGatePass = !isAbsent && !isHalfDay && (daysAgo + idx) % 7 === 0;
       const status = isAbsent ? 'absent' : isHalfDay ? 'half_day' : 'present';
 
       let entryTime = null;
       let exitTime = null;
+      let gatePassOut = null;
+      let gatePassIn = null;
+      let gatePassReason = '';
+      let gatePassApprovedBy = '';
       let lateMinutes = 0;
       let workedMinutes = null;
+      let note = '';
 
       if (status !== 'absent') {
-        const late = (daysAgo + idx) % 4 === 0 ? ((idx + 1) % 5) + 1 : 0;
+        const late = (daysAgo + idx) % 4 === 0 ? ((idx + daysAgo) % 6) + 2 : 0;
         lateMinutes = late;
         entryTime = `09:${String(late).padStart(2, '0')}`;
+
         if (isHalfDay) {
           exitTime = '13:00';
           workedMinutes = 240 - late;
+          note = 'Half-day exit approved';
         } else {
           exitTime = '17:30';
           workedMinutes = 510 - late;
         }
+
+        if (hasGatePass) {
+          const [gpReason, gpApprover] = gatePassReasons[(daysAgo + idx) % gatePassReasons.length];
+          gatePassOut = '14:15';
+          gatePassIn = '15:00';
+          gatePassReason = gpReason;
+          gatePassApprovedBy = gpApprover;
+        }
+      } else {
+        note = 'Unplanned absence';
       }
 
       const byRole = isAbsent || (daysAgo + idx) % 2 === 0 ? 'hr' : 'employee';
-      const markedBy = byRole === 'hr' ? hrId : eid;
-      await pool.execute(
+      const markedBy = byRole === 'hr' ? hrId : emp.id;
+
+      const [attRes] = await pool.execute(
         `INSERT INTO attendance
-          (employee_id, date, status, entry_time, exit_time, late_minutes, worked_minutes, marked_by, marked_by_role, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [eid, dateStr, status, entryTime, exitTime, lateMinutes, workedMinutes, markedBy, byRole, '']
+          (employee_id, date, status, entry_time, exit_time, gate_pass_out, gate_pass_in, gate_pass_reason, gate_pass_approved_by, late_minutes, worked_minutes, marked_by, marked_by_role, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          emp.id,
+          dateStr,
+          status,
+          entryTime,
+          exitTime,
+          gatePassOut,
+          gatePassIn,
+          gatePassReason,
+          gatePassApprovedBy,
+          lateMinutes,
+          workedMinutes,
+          markedBy,
+          byRole,
+          note,
+        ]
       );
+
+      if (lateMinutes > 0) {
+        const prevTotal = monthlyLateTotals.get(emp.id) || 0;
+        const newTotal = prevTotal + lateMinutes;
+        monthlyLateTotals.set(emp.id, newTotal);
+        await pool.execute(
+          `INSERT INTO notifications
+            (recipient_role, employee_id, attendance_id, type, title, message, late_minutes, monthly_late_total, is_read)
+           VALUES ('hr', ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            emp.id,
+            attRes.insertId,
+            newTotal > 30 ? 'late_limit_exceeded' : 'late_entry',
+            newTotal > 30
+              ? `Monthly late limit exceeded: ${emp.name} (${emp.code})`
+              : `Late entry: ${emp.name} (${emp.code})`,
+            `${emp.name} arrived ${lateMinutes} min late at ${entryTime} on ${dateStr}. Monthly late total: ${newTotal}/30 min.`,
+            lateMinutes,
+            newTotal,
+            daysAgo > 3 ? 1 : 0,
+          ]
+        );
+      }
+
+      if (isHalfDay) {
+        await pool.execute(
+          `INSERT INTO notifications
+            (recipient_role, employee_id, attendance_id, type, title, message, late_minutes, monthly_late_total, is_read)
+           VALUES ('hr', ?, ?, 'half_day_exit', ?, ?, 0, ?, ?)`,
+          [
+            emp.id,
+            attRes.insertId,
+            `Half-day marked: ${emp.name} (${emp.code})`,
+            `${emp.name} exited at ${exitTime} on ${dateStr} (${workedMinutes} mins worked) and was marked Half Day.`,
+            monthlyLateTotals.get(emp.id) || 0,
+            daysAgo > 4 ? 1 : 0,
+          ]
+        );
+      }
     }
   }
 
@@ -497,17 +624,20 @@ async function seedDatabase(pool) {
   const dayAfter = new Date(today);
   dayAfter.setDate(today.getDate() + 2);
   const pastStart = new Date(today);
-  pastStart.setDate(today.getDate() - 5);
+  pastStart.setDate(today.getDate() - 6);
   const pastEnd = new Date(today);
-  pastEnd.setDate(today.getDate() - 4);
+  pastEnd.setDate(today.getDate() - 5);
+  const pastStart2 = new Date(today);
+  pastStart2.setDate(today.getDate() - 10);
 
   await pool.execute(
-    'INSERT INTO leave_requests (employee_id, start_date, end_date, reason, status, reviewed_by, review_note, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO leave_requests (employee_id, start_date, end_date, leave_type, reason, status, reviewed_by, review_note, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
-      employeeIds[0],
+      employeeIds[0].id,
       formatDateISO(tomorrow),
       formatDateISO(dayAfter),
-      'Attending annual tech summit out of town.',
+      'casual',
+      'Attending family function out of station.',
       'pending',
       null,
       '',
@@ -516,12 +646,13 @@ async function seedDatabase(pool) {
   );
 
   await pool.execute(
-    'INSERT INTO leave_requests (employee_id, start_date, end_date, reason, status, reviewed_by, review_note, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO leave_requests (employee_id, start_date, end_date, leave_type, reason, status, reviewed_by, review_note, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
-      employeeIds[2],
+      employeeIds[3].id,
       formatDateISO(tomorrow),
       formatDateISO(tomorrow),
-      'Medical dental appointment in the morning.',
+      'sick',
+      'Scheduled dental checkup in the morning.',
       'pending',
       null,
       '',
@@ -530,16 +661,32 @@ async function seedDatabase(pool) {
   );
 
   await pool.execute(
-    'INSERT INTO leave_requests (employee_id, start_date, end_date, reason, status, reviewed_by, review_note, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO leave_requests (employee_id, start_date, end_date, leave_type, reason, status, reviewed_by, review_note, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
     [
-      employeeIds[1],
+      employeeIds[1].id,
       formatDateISO(pastStart),
       formatDateISO(pastEnd),
-      'Family wedding ceremony.',
+      'earned',
+      'Personal travel plans.',
       'approved',
       hrId,
-      'Approved. Enjoy the celebration!',
+      'Approved. Have a safe trip!',
       pastStart,
+    ]
+  );
+
+  await pool.execute(
+    'INSERT INTO leave_requests (employee_id, start_date, end_date, leave_type, reason, status, reviewed_by, review_note, reviewed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      employeeIds[4].id,
+      formatDateISO(pastStart2),
+      formatDateISO(pastStart2),
+      'sick',
+      'Seasonal fever and rest.',
+      'approved',
+      hrId,
+      'Approved. Take care!',
+      pastStart2,
     ]
   );
 }

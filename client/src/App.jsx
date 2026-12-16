@@ -32,6 +32,9 @@ import {
   Moon,
   Monitor,
   X,
+  FolderOpen,
+  HelpCircle,
+  Inbox,
 } from 'lucide-react';
 import { api, getToken, setToken } from './api';
 import AuthScreen from './components/AuthScreen';
@@ -39,6 +42,7 @@ import DashboardView from './components/DashboardView';
 import AttendanceView from './components/AttendanceView';
 import LeavesView from './components/LeavesView';
 import EmployeeProfileView from './components/EmployeeProfileView';
+import EmployeeWorkspaceViews from './components/EmployeeWorkspaceViews';
 import HRWorkspaceViews from './components/HRWorkspaceViews';
 import EmployeeManagementView from './components/EmployeeManagementView';
 import SettingsPoliciesView from './components/SettingsPoliciesView';
@@ -244,17 +248,21 @@ export default function App() {
     ? orderedHrItems.filter((item) => !hiddenMenuIds.includes(item.id))
     : [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'MAIN' },
-        { id: 'attendance', label: 'Attendance & Gate Pass', icon: ClipboardCheck, group: 'MAIN' },
+        { id: 'attendance', label: 'My Attendance', icon: ClipboardCheck, group: 'MAIN' },
+        { id: 'gatepasses', label: 'Gate Passes', icon: DoorOpen, group: 'MAIN' },
         { id: 'leaves', label: 'Leaves', icon: CalendarClock, group: 'MAIN' },
-        { id: 'profile', label: 'My Profile', icon: UserCog, group: 'MAIN' },
+        { id: 'requests', label: 'My Requests', icon: Inbox, group: 'MAIN' },
+        { id: 'notifications', label: 'Notifications', icon: Bell, group: 'SELF SERVICE' },
+        { id: 'documents', label: 'My Documents', icon: FolderOpen, group: 'SELF SERVICE' },
+        { id: 'profile', label: 'My Profile', icon: UserCog, group: 'SELF SERVICE' },
+        { id: 'support', label: 'Help & Support', icon: HelpCircle, group: 'SELF SERVICE' },
       ];
 
   const activeNavLabel =
-    orderedHrItems.find((n) => n.id === activeTab)?.label ||
-    navItems.find((n) => n.id === activeTab)?.label ||
+    (isHR ? orderedHrItems : navItems).find((n) => n.id === activeTab)?.label ||
     'Dashboard';
 
-  const groups = ['MAIN', 'WORKFORCE', 'INSIGHTS', 'ADMIN'];
+  const groups = isHR ? ['MAIN', 'WORKFORCE', 'INSIGHTS', 'ADMIN'] : ['MAIN', 'SELF SERVICE'];
 
   const saveMenuConfig = (nextHidden, nextOrder) => {
     setHiddenMenuIds(nextHidden);
@@ -851,6 +859,17 @@ export default function App() {
               onUserUpdated={(updated) => setUser(updated)}
             />
           )}
+          {!isHR &&
+            ['requests', 'shift_schedule', 'reports', 'documents', 'notifications', 'support'].includes(
+              activeTab
+            ) && (
+              <EmployeeWorkspaceViews
+                key={`emp-ws-${activeTab}-${refreshKey}`}
+                section={activeTab}
+                user={user}
+                onNavigate={setActiveTab}
+              />
+            )}
         </main>
       </div>
 

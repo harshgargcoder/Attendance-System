@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { api, getApiBaseUrl, getToken } from '../api';
 import HROperationsSections from './HROperationsSections';
+import { formatOvertimeLabel } from '../utils/overtime';
 
 const PIE_COLORS = ['#10b981', '#f59e0b', '#f43f5e'];
 const PUNCTUALITY_COLORS = ['#10b981', '#f59e0b', '#f43f5e'];
@@ -77,10 +78,15 @@ export default function DashboardView({ user, onNavigate }) {
   const [feedback, setFeedback] = useState('');
   const [entryTime, setEntryTime] = useState(currentHHMM());
   const [exitTime, setExitTime] = useState('');
+  const [overtimeFrom, setOvertimeFrom] = useState('');
+  const [overtimeTo, setOvertimeTo] = useState('');
   const [liveConnected, setLiveConnected] = useState(false);
   const [exportDept, setExportDept] = useState('all');
   const [exportMonth, setExportMonth] = useState(new Date().toISOString().slice(0, 7));
   const [exporting, setExporting] = useState(false);
+  const [empLeaves, setEmpLeaves] = useState([]);
+  const [empGatePasses, setEmpGatePasses] = useState([]);
+  const [empHolidays, setEmpHolidays] = useState([]);
 
   const loadStats = async () => {
     setLoading(true);
@@ -90,6 +96,16 @@ export default function DashboardView({ user, onNavigate }) {
       if (data.role === 'employee') {
         if (data.summary?.todayEntryTime) setEntryTime(data.summary.todayEntryTime);
         if (data.summary?.todayExitTime) setExitTime(data.summary.todayExitTime);
+        if (data.summary?.todayOvertimeFrom) setOvertimeFrom(data.summary.todayOvertimeFrom);
+        if (data.summary?.todayOvertimeTo) setOvertimeTo(data.summary.todayOvertimeTo);
+        const [lvRes, attRes, holRes] = await Promise.all([
+          api.getLeaves().catch(() => ({ leaves: [] })),
+          api.getAttendance().catch(() => ({ records: [] })),
+          api.getHolidays().catch(() => ({ holidays: [] })),
+        ]);
+        setEmpLeaves(lvRes.leaves || []);
+        setEmpGatePasses((attRes.records || []).filter((r) => r.gate_pass_out));
+        setEmpHolidays(holRes.holidays || []);
       }
     } catch (err) {
       setFeedback(err.message);
@@ -209,6 +225,8 @@ export default function DashboardView({ user, onNavigate }) {
       const res = await api.markAttendance({
         entryTime,
         exitTime: exitTime || undefined,
+        overtimeFrom: overtimeFrom || undefined,
+        overtimeTo: overtimeTo || undefined,
       });
       const rec = res.record;
       if (rec.status === 'half_day') {
@@ -397,41 +415,78 @@ export default function DashboardView({ user, onNavigate }) {
           </div>
 
           {!(summary.todayMarkedByRole === 'hr' && summary.todayStatus === 'absent') && (
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-1">
-              <div>
-                <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
-                  Entry Time
-                </label>
-                <input
-                  type="time"
-                  required
-                  value={entryTime}
-                  onChange={(e) => setEntryTime(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
-                />
+            <div className="space-y-3 pt-1">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                <div>
+                  <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
+                    Entry Time
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={entryTime}
+                    onChange={(e) => setEntryTime(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
+                    Exit Time (when leaving)
+                  </label>
+                  <input
+                    type="time"
+                    value={exitTime}
+                    onChange={(e) => setExitTime(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
+                    Overtime From (optional)
+                  </label>
+                  <input
+                    type="time"
+                    value={overtimeFrom}
+                    onChange={(e) => setOvertimeFrom(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
+                    Overtime To (optional)
+                  </label>
+                  <input
+                    type="time"
+                    value={overtimeTo}
+                    onChange={(e) => setOvertimeTo(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={marking}
+                  className="px-4 py-2.5 bg-white text-indigo-700 font-semibold text-sm rounded-xl hover:bg-indigo-50 transition shadow-sm disabled:opacity-60"
+                >
+                  {marking
+                    ? 'Saving...'
+                    : summary.todayEntryTime
+                    ? 'Update / Log Exit'
+                    : 'Submit Entry'}
+                </button>
               </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
-                  Exit Time (fill when leaving)
-                </label>
-                <input
-                  type="time"
-                  value={exitTime}
-                  onChange={(e) => setExitTime(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={marking}
-                className="px-4 py-2.5 bg-white text-indigo-700 font-semibold text-sm rounded-xl hover:bg-indigo-50 transition shadow-sm disabled:opacity-60"
-              >
-                {marking
-                  ? 'Saving...'
-                  : summary.todayEntryTime
-                  ? 'Update / Log Exit'
-                  : 'Submit Entry'}
-              </button>
+              {(summary.todayOvertimeMinutes > 0 || summary.monthlyOvertimeMinutes > 0) && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-indigo-100">
+                  {summary.todayOvertimeMinutes > 0 && (
+                    <span className="px-2.5 py-1 rounded-full bg-white/15 font-semibold">
+                      Today Overtime: {summary.todayOvertimeFrom} – {summary.todayOvertimeTo} (
+                      {formatOvertimeLabel(summary.todayOvertimeMinutes)})
+                    </span>
+                  )}
+                  <span className="px-2.5 py-1 rounded-full bg-white/15 font-semibold">
+                    This Month Overtime: {formatOvertimeLabel(summary.monthlyOvertimeMinutes)}
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </form>
@@ -535,13 +590,27 @@ export default function DashboardView({ user, onNavigate }) {
             icon={Clock}
             accent={monthlyLateSummary?.exceeded > 0 ? 'rose' : 'amber'}
           />
-          <StatCard
-            title="Leave Requests"
-            value={summary.pendingLeaves}
-            subtitle={`${summary.approvedLeaves} approved`}
-            icon={CalendarCheck}
-            accent="indigo"
-          />
+          {(() => {
+            const used = { casual: 0, sick: 0, earned: 0 };
+            empLeaves
+              .filter((l) => l.status === 'approved')
+              .forEach((l) => {
+                const t = l.leave_type || 'casual';
+                used[t] = (used[t] || 0) + 1;
+              });
+            const cl = Math.max(0, 6 - used.casual);
+            const sl = Math.max(0, 8 - used.sick);
+            const el = Math.max(0, 12 - used.earned);
+            return (
+              <StatCard
+                title="Leave Balance"
+                value={`CL: ${cl} · SL: ${sl}`}
+                subtitle={`EL: ${el} · ${summary.pendingLeaves} pending`}
+                icon={CalendarCheck}
+                accent="indigo"
+              />
+            );
+          })()}
         </div>
       )}
 
@@ -687,6 +756,119 @@ export default function DashboardView({ user, onNavigate }) {
           </div>
         </div>
       </div>
+
+      {/* Employee Bottom Row: My Recent Requests & Announcements */}
+      {!isHR && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* My Recent Requests */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <ClipboardList className="w-4 h-4 text-indigo-600" />
+                <h3 className="text-sm font-bold text-slate-900">My Recent Requests</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('requests')}
+                className="text-xs font-semibold text-indigo-600 hover:underline"
+              >
+                View All
+              </button>
+            </div>
+            {empLeaves.length === 0 && empGatePasses.length === 0 ? (
+              <p className="text-xs text-slate-400 py-6 text-center">No recent leave or gate pass requests.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {empLeaves.slice(0, 3).map((lv) => (
+                  <div
+                    key={`lv-${lv.id}`}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-800 truncate">
+                        Leave Request ({(lv.leave_type || 'casual').toUpperCase()})
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {lv.start_date} → {lv.end_date} · {lv.reason}
+                      </p>
+                    </div>
+                    <span
+                      className={`shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-bold capitalize ${
+                        lv.status === 'approved'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : lv.status === 'rejected'
+                          ? 'bg-rose-100 text-rose-700'
+                          : 'bg-amber-100 text-amber-700'
+                      }`}
+                    >
+                      {lv.status}
+                    </span>
+                  </div>
+                ))}
+                {empGatePasses.slice(0, 2).map((gp) => (
+                  <div
+                    key={`gp-${gp.id}`}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-slate-800 truncate">
+                        Gate Pass ({gp.gate_pass_reason || 'Official/Personal'})
+                      </p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {gp.date} · {gp.gate_pass_out} – {gp.gate_pass_in || 'Not returned'}
+                      </p>
+                    </div>
+                    <span className="shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-100 text-indigo-700">
+                      Logged
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Announcements */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <Bell className="w-4 h-4 text-indigo-600" />
+                <h3 className="text-sm font-bold text-slate-900">Announcements &amp; Holidays</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('notifications')}
+                className="text-xs font-semibold text-indigo-600 hover:underline"
+              >
+                View All
+              </button>
+            </div>
+            <div className="space-y-2.5">
+              <div className="p-3 rounded-xl bg-indigo-50/60 border border-indigo-100">
+                <p className="text-xs font-bold text-indigo-900">Shift &amp; Punctuality Policy</p>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  General shift is 09:00 AM – 05:30 PM. Monthly late allowance is 30 min; exit within 4 hrs marks Half Day.
+                </p>
+              </div>
+              {empHolidays.slice(0, 3).map((h) => (
+                <div
+                  key={h.id}
+                  className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-100"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-800 truncate">{h.title}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {h.date} · {h.applicable_to || 'All Departments'}
+                    </p>
+                  </div>
+                  <span className="shrink-0 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-violet-100 text-violet-700">
+                    {h.type || 'Holiday'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* HR Additional Charts (Step 3: Department-wise, Punctuality, Leave Analytics) */}
       {isHR && (
