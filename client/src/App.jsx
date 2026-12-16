@@ -115,7 +115,98 @@ export default function App() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [profileModalTab, setProfileModalTab] = useState(null);
+  const [exitToast, setExitToast] = useState(false);
   const notifRef = useRef(null);
+  const tabHistoryRef = useRef(['dashboard']);
+  const lastBackTimeRef = useRef(0);
+
+  useEffect(() => {
+    const hist = tabHistoryRef.current;
+    if (hist[hist.length - 1] !== activeTab) {
+      hist.push(activeTab);
+      if (hist.length > 20) hist.shift();
+    }
+  }, [activeTab]);
+
+  // Global Back Button Handler (prevents accidental app exit on Android/iOS & browser)
+  useEffect(() => {
+    window.history.pushState({ hramsGuard: true }, '');
+
+    const handlePopState = () => {
+      if (profileModalTab) {
+        setProfileModalTab(null);
+        window.history.pushState({ hramsGuard: true }, '');
+        return;
+      }
+      if (showCustomizeMenu) {
+        setShowCustomizeMenu(false);
+        window.history.pushState({ hramsGuard: true }, '');
+        return;
+      }
+      if (mobileProfileOpen) {
+        setMobileProfileOpen(false);
+        window.history.pushState({ hramsGuard: true }, '');
+        return;
+      }
+      if (mobileMenuOpen) {
+        setMobileMenuOpen(false);
+        window.history.pushState({ hramsGuard: true }, '');
+        return;
+      }
+      if (notifOpen) {
+        setNotifOpen(false);
+        window.history.pushState({ hramsGuard: true }, '');
+        return;
+      }
+
+      if (
+        sessionStorage.getItem('hrams_selected_emp_att') ||
+        sessionStorage.getItem('hrams_selected_emp_mgmt')
+      ) {
+        sessionStorage.removeItem('hrams_selected_emp_att');
+        sessionStorage.removeItem('hrams_selected_emp_mgmt');
+        setNavSelectedEmp(null);
+        window.dispatchEvent(new Event('hrams:clear-emp'));
+        window.history.pushState({ hramsGuard: true }, '');
+        return;
+      }
+
+      const hist = tabHistoryRef.current;
+      if (hist.length > 1) {
+        hist.pop();
+        const prevTab = hist[hist.length - 1] || 'dashboard';
+        setActiveTab(prevTab);
+        window.history.pushState({ hramsGuard: true }, '');
+        return;
+      }
+
+      if (activeTab !== 'dashboard') {
+        setActiveTab('dashboard');
+        window.history.pushState({ hramsGuard: true }, '');
+        return;
+      }
+
+      const nowMs = Date.now();
+      if (nowMs - lastBackTimeRef.current < 2000) {
+        // Allow app exit on second back press within 2s
+        return;
+      }
+      lastBackTimeRef.current = nowMs;
+      setExitToast(true);
+      setTimeout(() => setExitToast(false), 2000);
+      window.history.pushState({ hramsGuard: true }, '');
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [
+    profileModalTab,
+    showCustomizeMenu,
+    mobileProfileOpen,
+    mobileMenuOpen,
+    notifOpen,
+    activeTab,
+  ]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);
@@ -1248,6 +1339,12 @@ export default function App() {
           onClose={() => setProfileModalTab(null)}
           onUserUpdated={(updated) => setUser(updated)}
         />
+      )}
+
+      {exitToast && (
+        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-900/90 text-white text-xs font-semibold shadow-lg">
+          Press back again to exit HRAMS
+        </div>
       )}
     </div>
   );

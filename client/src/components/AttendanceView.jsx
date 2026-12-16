@@ -91,6 +91,12 @@ export default function AttendanceView({
       sessionStorage.removeItem('hrams_selected_emp_att');
     }
   }, [selectedEmployeeIdOrCode]);
+
+  useEffect(() => {
+    const onClear = () => setSelectedEmployeeIdOrCode(null);
+    window.addEventListener('hrams:clear-emp', onClear);
+    return () => window.removeEventListener('hrams:clear-emp', onClear);
+  }, []);
   const [hrPage, setHrPage] = useState(1);
   const [empPage, setEmpPage] = useState(1);
   const [calendarMonth, setCalendarMonth] = useState(todayISO().slice(0, 7));

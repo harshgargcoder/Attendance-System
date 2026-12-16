@@ -46,6 +46,12 @@ export default function EmployeeManagementView() {
       sessionStorage.removeItem('hrams_selected_emp_mgmt');
     }
   }, [selectedEmpId]);
+
+  useEffect(() => {
+    const onClear = () => setSelectedEmpId(null);
+    window.addEventListener('hrams:clear-emp', onClear);
+    return () => window.removeEventListener('hrams:clear-emp', onClear);
+  }, []);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
