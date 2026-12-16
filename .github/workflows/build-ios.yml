@@ -39,10 +39,10 @@ jobs:
         run: |
           mkdir -p Payload
           cp -r App.app Payload/
-          zip -r AttendFlow-unsigned.ipa Payload
+          zip -r HRAMS-unsigned.ipa Payload
 
       - name: Upload iOS Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: attendflow-ios-unsigned-ipa
-          path: client/ios/App/build/Build/Products/Release-iphoneos/AttendFlow-unsigned.ipa
+          name: HRAMS-ios-unsigned-ipa
+          path: client/ios/App/build/Build/Products/Release-iphoneos/HRAMS-unsigned.ipa

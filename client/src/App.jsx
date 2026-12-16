@@ -75,6 +75,7 @@ export default function App() {
   const [sidebarPinned, setSidebarPinned] = useState(true);
   const [showCustomizeMenu, setShowCustomizeMenu] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileProfileOpen, setMobileProfileOpen] = useState(false);
   const [hiddenMenuIds, setHiddenMenuIds] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(MENU_CONFIG_KEY) || '{}');
@@ -678,13 +679,67 @@ export default function App() {
           >
             <RefreshCw className="w-4 h-4" />
           </button>
-          <button
-            onClick={() => setProfileModalTab('info')}
-            className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center"
-            title="My Profile"
-          >
-            {(user.name || 'U').charAt(0)}
-          </button>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMobileProfileOpen((v) => !v)}
+              className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center"
+              title="Account Menu"
+            >
+              {(user.name || 'U').charAt(0)}
+            </button>
+
+            {mobileProfileOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-40"
+                  onClick={() => setMobileProfileOpen(false)}
+                />
+                <div className="absolute right-0 top-full mt-2 w-60 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50">
+                  <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-100">
+                    <p className="text-xs font-bold text-slate-900 truncate">{user.name}</p>
+                    <p className="text-[11px] text-slate-500 truncate">{user.email}</p>
+                  </div>
+                  <div className="p-1.5 space-y-0.5">
+                    {[
+                      { id: 'info', label: 'My Profile', icon: User },
+                      { id: 'password', label: 'Change Password', icon: Lock },
+                      { id: 'notifications', label: 'Notification Settings', icon: Bell },
+                      { id: 'preferences', label: 'Preferences', icon: Settings },
+                    ].map((opt) => {
+                      const OptIcon = opt.icon;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setMobileProfileOpen(false);
+                            setProfileModalTab(opt.id);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition"
+                        >
+                          <OptIcon className="w-4 h-4" />
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                    <div className="my-1 border-t border-slate-100" />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileProfileOpen(false);
+                        handleLogout();
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold text-rose-600 hover:bg-rose-50 transition"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
@@ -919,7 +974,7 @@ export default function App() {
       {mobileMenuOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex">
           <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs"
+            className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm"
             onClick={() => setMobileMenuOpen(false)}
           />
           <div className="relative w-80 max-w-[85vw] bg-white h-full shadow-2xl flex flex-col z-10 overflow-y-auto pt-safe pb-safe">
@@ -993,9 +1048,9 @@ export default function App() {
                             <Icon className="w-4 h-4" />
                             <span>{item.label}</span>
                           </span>
-                          {item.id === 'approvals' && pendingApprovalsCount > 0 && (
+                          {item.badge > 0 && (
                             <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold">
-                              {pendingApprovalsCount}
+                              {item.badge}
                             </span>
                           )}
                           {item.id === 'notifications' && unreadCount > 0 && (
