@@ -79,7 +79,17 @@ export default function AttendanceView({
   const [selectedIds, setSelectedIds] = useState([]);
   const [hrPageSize, setHrPageSize] = useState(10);
 
-  const [selectedEmployeeIdOrCode, setSelectedEmployeeIdOrCode] = useState(null);
+  const [selectedEmployeeIdOrCode, setSelectedEmployeeIdOrCode] = useState(
+    () => sessionStorage.getItem('hrams_selected_emp_att') || null
+  );
+
+  useEffect(() => {
+    if (selectedEmployeeIdOrCode) {
+      sessionStorage.setItem('hrams_selected_emp_att', String(selectedEmployeeIdOrCode));
+    } else {
+      sessionStorage.removeItem('hrams_selected_emp_att');
+    }
+  }, [selectedEmployeeIdOrCode]);
   const [hrPage, setHrPage] = useState(1);
   const [empPage, setEmpPage] = useState(1);
   const [calendarMonth, setCalendarMonth] = useState(todayISO().slice(0, 7));

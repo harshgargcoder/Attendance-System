@@ -17,6 +17,7 @@ import {
   Search,
 } from 'lucide-react';
 import { api } from '../api';
+import { isMobileWebView, shareOrDownloadFile } from '../utils/exportFile';
 import Pagination from './Pagination';
 import ShiftManagementView from './ShiftManagementView';
 import HolidayCalendarView from './HolidayCalendarView';
@@ -100,8 +101,6 @@ export default function HRWorkspaceViews({ section }) {
     setExporting(true);
     try {
       const data = await api.getExportData(exportMonth, exportDept);
-      const win = window.open('', '_blank', 'width=960,height=700');
-      if (!win) return;
       const rowsHtml = (data.rows || [])
         .map(
           (r) => `
@@ -112,9 +111,15 @@ export default function HRWorkspaceViews({ section }) {
           </tr>`
         )
         .join('');
-      win.document.write(
-        `<html><head><title>Report</title><style>body{font-family:Arial;padding:24px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left}th{background:#f1f5f9}</style></head><body><h2>HRAMS Report (${data.month})</h2><table><thead><tr><th>Code</th><th>Name</th><th>Dept</th><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Late</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`
-      );
+      const html = `<html><head><meta charset="utf-8"><title>HRAMS Report</title><style>body{font-family:Arial;padding:24px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left}th{background:#f1f5f9}</style></head><body><h2>HRAMS Report (${data.month})</h2><table><thead><tr><th>Code</th><th>Name</th><th>Dept</th><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Late</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`;
+      if (isMobileWebView()) {
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+        await shareOrDownloadFile(blob, `HRAMS-Report-${data.month}.html`, `HRAMS Report (${data.month})`);
+        return;
+      }
+      const win = window.open('', '_blank', 'width=960,height=700');
+      if (!win) return;
+      win.document.write(html);
       win.document.close();
       win.focus();
       win.print();

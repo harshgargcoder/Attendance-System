@@ -27,10 +27,12 @@ import {
   Download,
   FileText,
   Radio,
+  X,
 } from 'lucide-react';
 import { api, getApiBaseUrl, getToken } from '../api';
 import HROperationsSections from './HROperationsSections';
 import { formatOvertimeLabel } from '../utils/overtime';
+import { shareOrDownloadFile } from '../utils/exportFile';
 
 const PIE_COLORS = ['#10b981', '#f59e0b', '#f43f5e'];
 const PUNCTUALITY_COLORS = ['#10b981', '#f59e0b', '#f43f5e'];
@@ -84,6 +86,7 @@ export default function DashboardView({ user, onNavigate }) {
   const [exportDept, setExportDept] = useState('all');
   const [exportMonth, setExportMonth] = useState(new Date().toISOString().slice(0, 7));
   const [exporting, setExporting] = useState(false);
+  const [pdfReportData, setPdfReportData] = useState(null);
   const [empLeaves, setEmpLeaves] = useState([]);
   const [empGatePasses, setEmpGatePasses] = useState([]);
   const [empHolidays, setEmpHolidays] = useState([]);
@@ -154,67 +157,48 @@ export default function DashboardView({ user, onNavigate }) {
     }
   };
 
+  useEffect(() => {
+    if (!pdfReportData) return;
+    window.history.pushState({ pdfPreview: true }, '');
+    const onPop = () => setPdfReportData(null);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [pdfReportData]);
+
   const handleExportPdf = async () => {
     setExporting(true);
     try {
       const data = await api.getExportData(exportMonth, exportDept);
-      const win = window.open('', '_blank', 'width=960,height=700');
-      if (!win) {
-        setFeedback('Please allow popups to print/save PDF.');
-        return;
-      }
-      const rowsHtml = (data.rows || [])
-        .map(
-          (r) => `
-          <tr>
-            <td>${r.employee_code || ''}</td>
-            <td>${r.name || ''}</td>
-            <td>${r.department || ''}</td>
-            <td>${r.date || ''}</td>
-            <td>${String(r.status || '').toUpperCase()}</td>
-            <td>${r.entry_time || '—'}</td>
-            <td>${r.exit_time || '—'}</td>
-            <td>${r.late_minutes || 0}m</td>
-            <td>${r.gate_pass_out ? `${r.gate_pass_out}–${r.gate_pass_in || '—'} (${r.gate_pass_reason})` : '—'}</td>
-          </tr>`
-        )
-        .join('');
-      win.document.write(`
-        <html>
-          <head>
-            <title>Attendance Report - ${data.month} (${data.department})</title>
-            <style>
-              body { font-family: Arial, sans-serif; padding: 24px; color: #0f172a; }
-              h2 { margin: 0 0 4px; }
-              p { margin: 0 0 16px; color: #475569; font-size: 13px; }
-              table { width: 100%; border-collapse: collapse; font-size: 12px; }
-              th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
-              th { background: #f1f5f9; font-weight: bold; }
-            </style>
-          </head>
-          <body>
-            <h2>HRAMS — Attendance Report</h2>
-            <p>Month: ${data.month} | Department: ${data.department} | Total Records: ${(data.rows || []).length}</p>
-            <table>
-              <thead>
-                <tr>
-                  <th>Code</th><th>Name</th><th>Department</th><th>Date</th>
-                  <th>Status</th><th>In</th><th>Out</th><th>Late</th><th>Gate Pass</th>
-                </tr>
-              </thead>
-              <tbody>${rowsHtml}</tbody>
-            </table>
-          </body>
-        </html>
-      `);
-      win.document.close();
-      win.focus();
-      win.print();
+      setPdfReportData(data);
     } catch (err) {
       setFeedback(err.message);
     } finally {
       setExporting(false);
     }
+  };
+
+  const handleSharePdfReport = async () => {
+    if (!pdfReportData) return;
+    const rowsHtml = (pdfReportData.rows || [])
+      .map(
+        (r) => `
+        <tr>
+          <td>${r.employee_code || ''}</td>
+          <td>${r.name || ''}</td>
+          <td>${r.department || ''}</td>
+          <td>${r.date || ''}</td>
+          <td>${String(r.status || '').toUpperCase()}</td>
+          <td>${r.entry_time || '—'}</td>
+          <td>${r.exit_time || '—'}</td>
+          <td>${r.late_minutes || 0}m</td>
+          <td>${r.gate_pass_out ? `${r.gate_pass_out}–${r.gate_pass_in || '—'} (${r.gate_pass_reason})` : '—'}</td>
+        </tr>`
+      )
+      .join('');
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>HRAMS Report - ${pdfReportData.month}</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#0f172a}h2{margin:0 0 4px}p{margin:0 0 16px;color:#475569;font-size:13px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left}th{background:#f1f5f9;font-weight:bold}</style></head><body><h2>HRAMS — Attendance Report</h2><p>Month: ${pdfReportData.month} | Department: ${pdfReportData.department} | Total Records: ${(pdfReportData.rows || []).length}</p><table><thead><tr><th>Code</th><th>Name</th><th>Department</th><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Late</th><th>Gate Pass</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`;
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const filename = `HRAMS-Report-${pdfReportData.month}-${pdfReportData.department}.html`;
+    await shareOrDownloadFile(blob, filename, `HRAMS Report (${pdfReportData.month})`);
   };
 
   const handleEmployeeTimeSubmit = async (e) => {
@@ -997,6 +981,80 @@ export default function DashboardView({ user, onNavigate }) {
           onNavigate={onNavigate}
           onRefresh={loadStats}
         />
+      )}
+
+      {/* In-App Report Preview Modal (prevents mobile WebView exit on Back) */}
+      {pdfReportData && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6">
+          <div className="w-full max-w-4xl max-h-[90vh] bg-white rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  HRAMS Attendance Report ({pdfReportData.month})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Department: {pdfReportData.department} · {(pdfReportData.rows || []).length} records
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleSharePdfReport}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Open With / Share
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  Print / Save PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPdfReportData(null)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                  title="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-auto p-4">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 text-slate-600 uppercase text-[11px] sticky top-0">
+                  <tr>
+                    <th className="p-2.5 border-b border-slate-200">Code</th>
+                    <th className="p-2.5 border-b border-slate-200">Name</th>
+                    <th className="p-2.5 border-b border-slate-200">Dept</th>
+                    <th className="p-2.5 border-b border-slate-200">Date</th>
+                    <th className="p-2.5 border-b border-slate-200">Status</th>
+                    <th className="p-2.5 border-b border-slate-200">In</th>
+                    <th className="p-2.5 border-b border-slate-200">Out</th>
+                    <th className="p-2.5 border-b border-slate-200">Late</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(pdfReportData.rows || []).map((r, i) => (
+                    <tr key={i} className="hover:bg-slate-50">
+                      <td className="p-2.5 font-semibold">{r.employee_code}</td>
+                      <td className="p-2.5">{r.name}</td>
+                      <td className="p-2.5">{r.department}</td>
+                      <td className="p-2.5">{r.date}</td>
+                      <td className="p-2.5 uppercase font-semibold">{r.status}</td>
+                      <td className="p-2.5">{r.entry_time || '—'}</td>
+                      <td className="p-2.5">{r.exit_time || '—'}</td>
+                      <td className="p-2.5">{r.late_minutes || 0}m</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,3 +1,5 @@
+import { shareOrDownloadFile } from './utils/exportFile';
+
 const TOKEN_KEY = 'attendflow_token';
 const API_URL_KEY = 'attendflow_api_url';
 
@@ -188,11 +190,7 @@ export const api = {
     );
     if (!res.ok) throw new Error('Failed to export CSV');
     const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `attendance-${month}${department !== 'all' ? `-${department}` : ''}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const filename = `attendance-${month}${department !== 'all' ? `-${department}` : ''}.csv`;
+    await shareOrDownloadFile(blob, filename, 'HRAMS Attendance Export');
   },
 };

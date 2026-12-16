@@ -35,7 +35,17 @@ export default function EmployeeManagementView() {
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('directory');
-  const [selectedEmpId, setSelectedEmpId] = useState(null);
+  const [selectedEmpId, setSelectedEmpId] = useState(
+    () => sessionStorage.getItem('hrams_selected_emp_mgmt') || null
+  );
+
+  useEffect(() => {
+    if (selectedEmpId) {
+      sessionStorage.setItem('hrams_selected_emp_mgmt', String(selectedEmpId));
+    } else {
+      sessionStorage.removeItem('hrams_selected_emp_mgmt');
+    }
+  }, [selectedEmpId]);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 

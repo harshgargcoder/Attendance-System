@@ -66,8 +66,14 @@ const THEME_KEY = 'attendflow_theme';
 export default function App() {
   const [user, setUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(
+    () => sessionStorage.getItem('hrams_active_tab') || 'dashboard'
+  );
   const [refreshKey, setRefreshKey] = useState(0);
+
+  useEffect(() => {
+    sessionStorage.setItem('hrams_active_tab', activeTab);
+  }, [activeTab]);
   const [now, setNow] = useState(new Date());
 
   // Sidebar collapse / pin / customize / theme state
@@ -164,33 +170,23 @@ export default function App() {
     }
   }, [user, activeTab, refreshKey]);
 
-  useEffect(() => {
-    const handleClickOutside = (e) => {
-      if (notifRef.current && !notifRef.current.contains(e.target)) {
-        setNotifOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
-
   const handleMarkRead = async (id) => {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n)));
+    setUnreadCount((c) => Math.max(c - 1, 0));
     try {
       await api.markNotificationRead(id);
-      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n)));
-      setUnreadCount((c) => Math.max(c - 1, 0));
     } catch {
-      // ignore
+      loadShellData();
     }
   };
 
   const handleMarkAllRead = async () => {
+    setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+    setUnreadCount(0);
     try {
       await api.markAllNotificationsRead();
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
-      setUnreadCount(0);
     } catch {
-      // ignore
+      loadShellData();
     }
   };
 
@@ -206,6 +202,10 @@ export default function App() {
   const handleLogout = () => {
     setToken(null);
     setUser(null);
+    sessionStorage.removeItem('hrams_active_tab');
+    sessionStorage.removeItem('hrams_selected_emp_mgmt');
+    sessionStorage.removeItem('hrams_selected_emp_att');
+    sessionStorage.removeItem('hrams_emp_detail_tab');
     setActiveTab('dashboard');
     setNotifOpen(false);
     setUserMenuOpen(false);
@@ -313,7 +313,12 @@ export default function App() {
       </button>
 
       {notifOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden">
+        <>
+          <div
+            className="fixed inset-0 z-40"
+            onClick={() => setNotifOpen(false)}
+          />
+          <div className="fixed sm:absolute right-3 sm:right-0 top-16 sm:top-auto sm:mt-2 w-[calc(100vw-1.5rem)] max-w-sm sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden">
           <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-slate-900">HR Notifications</span>
@@ -376,7 +381,8 @@ export default function App() {
               ))}
             </div>
           )}
-        </div>
+          </div>
+        </>
       )}
     </div>
   );
@@ -538,35 +544,6 @@ export default function App() {
             </div>
 
             <div className="border-t border-slate-200 pt-3 space-y-2.5 mt-3">
-              {/* Theme Switcher */}
-              <div className="flex items-center justify-between px-2 py-1 rounded-xl bg-slate-50 border border-slate-200/70">
-                <span className="text-[11px] font-semibold text-slate-600">Theme</span>
-                <div className="flex items-center gap-1">
-                  {[
-                    { id: 'light', icon: Sun, label: 'Light' },
-                    { id: 'dark', icon: Moon, label: 'Dark' },
-                    { id: 'system', icon: Monitor, label: 'System' },
-                  ].map((t) => {
-                    const TIcon = t.icon;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setTheme(t.id)}
-                        title={t.label}
-                        className={`p-1.5 rounded-lg text-[11px] transition ${
-                          theme === t.id
-                            ? 'bg-indigo-600 text-white'
-                            : 'text-slate-500 hover:bg-slate-200/70'
-                        }`}
-                      >
-                        <TIcon className="w-3.5 h-3.5" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
               <div className="px-2">
                 <p className="text-sm font-bold text-slate-900 truncate">{user.name}</p>
                 <p className="text-xs text-slate-500 truncate">{user.email}</p>
@@ -1066,31 +1043,7 @@ export default function App() {
               })}
             </div>
 
-            <div className="p-3 border-t border-slate-100 space-y-2.5">
-              <div className="flex items-center justify-between gap-2 px-2">
-                <span className="text-[11px] font-semibold text-slate-500">Theme</span>
-                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
-                  {[
-                    { id: 'light', icon: Sun },
-                    { id: 'dark', icon: Moon },
-                    { id: 'system', icon: Monitor },
-                  ].map((t) => {
-                    const TIcon = t.icon;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => setTheme(t.id)}
-                        className={`p-1.5 rounded-lg transition ${
-                          theme === t.id ? 'bg-white text-indigo-600 shadow-xs' : 'text-slate-500'
-                        }`}
-                      >
-                        <TIcon className="w-3.5 h-3.5" />
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+            <div className="p-3 border-t border-slate-100">
               <button
                 type="button"
                 onClick={() => {

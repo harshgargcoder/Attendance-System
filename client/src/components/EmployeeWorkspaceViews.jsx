@@ -18,6 +18,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { api } from '../api';
+import { isMobileWebView, shareOrDownloadFile } from '../utils/exportFile';
 
 export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
   const [loading, setLoading] = useState(true);
@@ -87,7 +88,7 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
 
   const gatePasses = records.filter((r) => r.gate_pass_out);
 
-  const handleDownloadCsv = (rows, filename) => {
+  const handleDownloadCsv = async (rows, filename) => {
     const headers = [
       'Date',
       'Status',
@@ -118,20 +119,14 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
       ),
     ];
     const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    await shareOrDownloadFile(blob, filename, 'HRAMS Attendance Export');
   };
 
-  const handlePrintSlip = (title, bodyHtml) => {
-    const win = window.open('', '_blank', 'width=800,height=650');
-    if (!win) return;
-    win.document.write(`
+  const handlePrintSlip = async (title, bodyHtml) => {
+    const fullHtml = `
       <html>
         <head>
+          <meta charset="utf-8" />
           <title>${title}</title>
           <style>
             body { font-family: Arial, sans-serif; padding: 32px; color: #0f172a; }
@@ -150,7 +145,16 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
           ${bodyHtml}
         </body>
       </html>
-    `);
+    `;
+    if (isMobileWebView()) {
+      const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+      const safeName = `${title.replace(/[^a-z0-9-_]+/gi, '-')}.html`;
+      await shareOrDownloadFile(blob, safeName, title);
+      return;
+    }
+    const win = window.open('', '_blank', 'width=800,height=650');
+    if (!win) return;
+    win.document.write(fullHtml);
     win.document.close();
     win.print();
   };
