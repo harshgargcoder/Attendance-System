@@ -18,7 +18,7 @@ import {
   CalendarCheck,
   RotateCcw,
 } from 'lucide-react';
-import { api } from '../api';
+import { api, getApiBaseUrl, getToken } from '../api';
 import EmployeeDetailPanel from './EmployeeDetailPanel';
 import AttendanceCalendar from './AttendanceCalendar';
 import Pagination from './Pagination';
@@ -131,8 +131,8 @@ export default function AttendanceView({
   const [gatePassReason, setGatePassReason] = useState('');
   const [gatePassApprovedBy, setGatePassApprovedBy] = useState('');
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async (silent = false) => {
+    if (!silent) setLoading(true);
     setError('');
     try {
       if (isHR) {
@@ -175,6 +175,34 @@ export default function AttendanceView({
   useEffect(() => {
     loadData();
   }, [selectedDate, isHR]);
+
+  // Refresh silently when returning from EmployeeDetailPanel
+  useEffect(() => {
+    if (!selectedEmployeeIdOrCode && isHR) {
+      loadData(true);
+    }
+  }, [selectedEmployeeIdOrCode, isHR]);
+
+  // Live SSE updates for HR so any employee/HR attendance mark updates instantly
+  useEffect(() => {
+    if (!isHR) return;
+    const token = getToken();
+    if (!token) return;
+    const es = new EventSource(
+      `${getApiBaseUrl()}/api/events/stream?token=${encodeURIComponent(token)}`
+    );
+    es.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.type === 'attendance_updated' || msg.type === 'leave_applied') {
+          loadData(true);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    return () => es.close();
+  }, [isHR, selectedDate]);
 
   const handleHRMark = async (employeeId, status) => {
     setSavingId(employeeId);
@@ -344,10 +372,15 @@ export default function AttendanceView({
     const departments = Array.from(new Set(employees.map((e) => e.department).filter(Boolean)));
     const shifts = Array.from(new Set(employees.map((e) => e.shift_name).filter(Boolean)));
 
+    const q = search.trim().toLowerCase();
     const filtered = employees.filter((e) => {
       const matchesSearch =
-        (e.employee_code || '').toLowerCase().includes(search.toLowerCase()) ||
-        e.name.toLowerCase().includes(search.toLowerCase());
+        !q ||
+        (e.employee_code || '').toLowerCase().includes(q) ||
+        (e.name || '').toLowerCase().includes(q) ||
+        (e.department || '').toLowerCase().includes(q) ||
+        (e.designation || '').toLowerCase().includes(q) ||
+        (e.email || '').toLowerCase().includes(q);
       if (!matchesSearch) return false;
       if (deptFilter !== 'all' && e.department !== deptFilter) return false;
       if (shiftFilter !== 'all' && e.shift_name !== shiftFilter) return false;
@@ -622,16 +655,32 @@ export default function AttendanceView({
 
         {/* Filter Bar */}
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
-          <form onSubmit={handleCodeLookup} className="md:col-span-5 relative">
+          <div className="md:col-span-5 relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by Employee Code (e.g. YY-101) or name..."
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setHrPage(1);
+              }}
+              placeholder="Search by name, code (YY-101), department..."
+              className="w-full pl-9 pr-8 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-          </form>
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch('');
+                  setHrPage(1);
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
+                title="Clear search"
+              >
+                ×
+              </button>
+            )}
+          </div>
           <div className="md:col-span-2">
             <select
               value={deptFilter}
@@ -830,15 +879,32 @@ export default function AttendanceView({
                           </td>
                           <td className="py-3.5 px-4">
                             <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedEmployeeIdOrCode(emp.id)}
+                                title={`Open ${emp.name} details`}
+                                className="w-9 h-9 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0 hover:bg-indigo-200 cursor-pointer transition"
+                              >
                                 {emp.name.charAt(0)}
-                              </div>
+                              </button>
                               <div>
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-bold text-slate-900">{emp.name}</span>
-                                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedEmployeeIdOrCode(emp.id)}
+                                    title={`Open ${emp.name} details`}
+                                    className="font-bold text-slate-900 hover:text-indigo-700 hover:underline cursor-pointer text-left"
+                                  >
+                                    {emp.name}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedEmployeeIdOrCode(emp.id)}
+                                    title={`Open ${emp.name} details`}
+                                    className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold hover:bg-indigo-100 hover:underline cursor-pointer"
+                                  >
                                     {emp.employee_code || 'N/A'}
-                                  </span>
+                                  </button>
                                 </div>
                                 <p className="text-[11px] text-slate-500">
                                   {emp.designation || emp.shift_name || 'Employee'}

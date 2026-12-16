@@ -30,6 +30,7 @@ export default function HROperationsSections({
   currentMonth,
   onNavigate,
   onRefresh,
+  onSelectEmployee,
 }) {
   const [reviewingId, setReviewingId] = useState(null);
   const [showAddHoliday, setShowAddHoliday] = useState(false);
@@ -108,7 +109,14 @@ export default function HROperationsSections({
                   <div>
                     <p className="font-semibold text-slate-900">{e.name}</p>
                     <p className="text-[11px] text-slate-500">
-                      {e.employee_code} · In: {e.entry_time}
+                      <button
+                        type="button"
+                        onClick={() => onSelectEmployee?.(e.employee_code)}
+                        className="font-semibold text-indigo-600 hover:underline cursor-pointer"
+                      >
+                        {e.employee_code}
+                      </button>{' '}
+                      · In: {e.entry_time}
                     </p>
                   </div>
                   <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
@@ -140,7 +148,14 @@ export default function HROperationsSections({
                   <div>
                     <p className="font-semibold text-slate-900">{e.name}</p>
                     <p className="text-[11px] text-slate-500">
-                      {e.employee_code} · Out: {e.exit_time}
+                      <button
+                        type="button"
+                        onClick={() => onSelectEmployee?.(e.employee_code)}
+                        className="font-semibold text-indigo-600 hover:underline cursor-pointer"
+                      >
+                        {e.employee_code}
+                      </button>{' '}
+                      · Out: {e.exit_time}
                     </p>
                   </div>
                   <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">
@@ -172,7 +187,14 @@ export default function HROperationsSections({
                   <div>
                     <p className="font-semibold text-slate-900">{m.name}</p>
                     <p className="text-[11px] text-slate-500">
-                      {m.employee_code} · {m.date} · In: {m.entry_time}
+                      <button
+                        type="button"
+                        onClick={() => onSelectEmployee?.(m.employee_code)}
+                        className="font-semibold text-indigo-600 hover:underline cursor-pointer"
+                      >
+                        {m.employee_code}
+                      </button>{' '}
+                      · {m.date} · In: {m.entry_time}
                     </p>
                   </div>
                   <span className="px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 font-semibold text-[11px]">
@@ -244,7 +266,14 @@ export default function HROperationsSections({
                 <div key={lv.id} className="py-2.5 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-bold text-slate-900">
-                      {lv.employee_name} ({lv.employee_code})
+                      {lv.employee_name}{' '}
+                      <button
+                        type="button"
+                        onClick={() => onSelectEmployee?.(lv.employee_code)}
+                        className="px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold text-[10px] hover:bg-indigo-100 cursor-pointer"
+                      >
+                        {lv.employee_code}
+                      </button>
                     </span>
                     <span className="text-[11px] text-slate-500">
                       {lv.start_date} → {lv.end_date}
@@ -307,7 +336,13 @@ export default function HROperationsSections({
                   <tr key={e.id} className="hover:bg-slate-50/60">
                     <td className="py-2.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
                       {e.name}{' '}
-                      <span className="text-[11px] text-slate-400">({e.employee_code})</span>
+                      <button
+                        type="button"
+                        onClick={() => onSelectEmployee?.(e.employee_code)}
+                        className="text-[11px] px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold hover:bg-indigo-100 cursor-pointer"
+                      >
+                        {e.employee_code}
+                      </button>
                     </td>
                     <td className="py-2.5 px-4 text-slate-600">{e.department}</td>
                     <td className="py-2.5 px-4 text-slate-700 whitespace-nowrap">
@@ -407,7 +442,13 @@ export default function HROperationsSections({
                   <div className="min-w-0">
                     <p className="font-semibold text-slate-900 truncate">{o.name}</p>
                     <p className="text-[11px] text-slate-500 truncate">
-                      {o.employee_code}
+                      <button
+                        type="button"
+                        onClick={() => onSelectEmployee?.(o.employee_code)}
+                        className="font-semibold text-indigo-600 hover:underline cursor-pointer"
+                      >
+                        {o.employee_code}
+                      </button>
                       {o.date ? ` · ${o.date}` : ` · ${o.days} day(s)`}
                       {o.overtime_from && o.overtime_to ? ` · ${o.overtime_from} – ${o.overtime_to}` : ''}
                     </p>
@@ -525,7 +566,13 @@ export default function HROperationsSections({
                   <div>
                     <p className="font-semibold text-slate-900">
                       {j.name}{' '}
-                      <span className="text-[11px] text-slate-400">({j.employee_code})</span>
+                      <button
+                        type="button"
+                        onClick={() => onSelectEmployee?.(j.employee_code)}
+                        className="text-[11px] px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold hover:bg-indigo-100 cursor-pointer"
+                      >
+                        {j.employee_code}
+                      </button>
                     </p>
                     <p className="text-[11px] text-slate-500">
                       {j.department}
@@ -570,7 +617,14 @@ export default function HROperationsSections({
               {payrollSummary.map((p) => (
                 <tr key={p.id} className="hover:bg-slate-50/60">
                   <td className="py-2.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
-                    {p.name} <span className="text-[11px] text-slate-400">({p.employee_code})</span>
+                    {p.name}{' '}
+                    <button
+                      type="button"
+                      onClick={() => onSelectEmployee?.(p.employee_code)}
+                      className="text-[11px] px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold hover:bg-indigo-100 cursor-pointer"
+                    >
+                      {p.employee_code}
+                    </button>
                   </td>
                   <td className="py-2.5 px-4 text-slate-600">{p.department}</td>
                   <td className="py-2.5 px-4 text-emerald-700 font-semibold">{p.presentDays}</td>

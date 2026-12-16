@@ -1,13 +1,30 @@
 import { useEffect, useState } from 'react';
-import { CalendarPlus, CheckCircle2, XCircle, Clock, MessageSquare } from 'lucide-react';
+import {
+  CalendarPlus,
+  CheckCircle2,
+  XCircle,
+  Clock,
+  MessageSquare,
+  Calendar,
+  Search,
+  Plane,
+  ArrowRight,
+  FileText,
+} from 'lucide-react';
 import { api } from '../api';
+
+function calcDays(start, end) {
+  if (!start || !end) return 1;
+  const diff = Math.round((new Date(end) - new Date(start)) / 86400000) + 1;
+  return Math.max(diff, 1);
+}
 
 function todayISO() {
   const d = new Date();
   return d.toISOString().slice(0, 10);
 }
 
-export default function LeavesView({ user, initialFilter = 'all' }) {
+export default function LeavesView({ user, initialFilter = 'all', onSelectEmployee }) {
   const isHR = user.role === 'hr';
   const [leaves, setLeaves] = useState([]);
   const [filter, setFilter] = useState(initialFilter);
@@ -31,6 +48,8 @@ export default function LeavesView({ user, initialFilter = 'all' }) {
   const [corrections, setCorrections] = useState([]);
   const [corrNotes, setCorrNotes] = useState({});
   const [reviewingCorrId, setReviewingCorrId] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showCorrections, setShowCorrections] = useState(initialFilter === 'pending');
 
   const loadLeaves = async () => {
     setLoading(true);
@@ -38,13 +57,13 @@ export default function LeavesView({ user, initialFilter = 'all' }) {
     try {
       const [data, allData, corrData] = await Promise.all([
         api.getLeaves(filter === 'all' ? undefined : filter),
-        !isHR ? api.getLeaves() : Promise.resolve({ leaves: [] }),
+        api.getLeaves(),
         isHR
           ? api.getAttendanceCorrections(filter === 'all' ? undefined : filter).catch(() => ({ corrections: [] }))
           : Promise.resolve({ corrections: [] }),
       ]);
       setLeaves(data.leaves || []);
-      if (!isHR) setAllLeaves(allData.leaves || []);
+      setAllLeaves(allData.leaves || []);
       if (isHR) setCorrections(corrData.corrections || []);
     } catch (err) {
       setError(err.message);
@@ -137,32 +156,116 @@ export default function LeavesView({ user, initialFilter = 'all' }) {
     );
   };
 
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">
-            {isHR ? 'Leave Approvals' : 'Leave Applications'}
-          </h2>
-          <p className="text-sm text-slate-500">
-            {isHR
-              ? 'Approve or reject employee leave requests (HR confirmation required)'
-              : 'Apply for leave — approval is granted by HR confirmation only'}
-          </p>
-        </div>
+  const totalCount = allLeaves.length;
+  const approvedCount = allLeaves.filter((l) => l.status === 'approved').length;
+  const pendingCount = allLeaves.filter((l) => l.status === 'pending').length;
+  const rejectedCount = allLeaves.filter((l) => l.status === 'rejected').length;
 
-        <div className="flex gap-1.5 bg-white p-1 rounded-xl border border-slate-200">
-          {['all', 'pending', 'approved', 'rejected'].map((f) => (
+  const visibleLeaves = leaves.filter((l) => {
+    if (!searchQuery.trim()) return true;
+    const q = searchQuery.toLowerCase();
+    return (
+      String(l.employee_name || '').toLowerCase().includes(q) ||
+      String(l.employee_code || '').toLowerCase().includes(q) ||
+      String(l.reason || '').toLowerCase().includes(q)
+    );
+  });
+
+  return (
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+            <CalendarPlus className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">
+              {isHR ? 'Leave Approvals' : 'Leave Applications'}
+            </h2>
+            <p className="text-xs text-slate-500">
+              {isHR
+                ? 'Approve or reject employee leave requests (HR confirmation required).'
+                : 'Apply for leave — approval is granted by HR confirmation only.'}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* HR 4 KPI Cards */}
+      {isHR && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+              <Plane className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs text-slate-500 font-medium">Total Requests</p>
+              <p className="text-xl font-bold text-slate-900">{totalCount}</p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs text-slate-500 font-medium">Approved</p>
+              <p className="text-xl font-bold text-slate-900">{approvedCount}</p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+              <Clock className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs text-slate-500 font-medium">Pending</p>
+              <p className="text-xl font-bold text-slate-900">{pendingCount}</p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+              <XCircle className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs text-slate-500 font-medium">Rejected</p>
+              <p className="text-xl font-bold text-slate-900">{rejectedCount}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Filter Pills + Search Bar */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5">
+          {[
+            { id: 'all', label: `All Requests (${totalCount})` },
+            { id: 'pending', label: `Pending (${pendingCount})` },
+            { id: 'approved', label: `Approved (${approvedCount})` },
+            { id: 'rejected', label: `Rejected (${rejectedCount})` },
+          ].map((f) => (
             <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition ${
-                filter === f ? 'bg-indigo-600 text-white' : 'text-slate-600 hover:bg-slate-50'
+              key={f.id}
+              onClick={() => setFilter(f.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition ${
+                filter === f.id
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
               }`}
             >
-              {f}
+              {f.label}
             </button>
           ))}
+        </div>
+
+        <div className="relative w-full md:w-72">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search by name, code or reason..."
+            className="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
         </div>
       </div>
 
@@ -289,100 +392,166 @@ export default function LeavesView({ user, initialFilter = 'all' }) {
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
             Loading leave requests...
           </div>
-        ) : leaves.length === 0 ? (
+        ) : visibleLeaves.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
             No leave requests found.
           </div>
         ) : (
-          leaves.map((leave) => (
-            <div
-              key={leave.id}
-              className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-3"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-bold text-sm text-slate-900">
-                      {leave.employee_name}
-                    </span>
-                    {leave.employee_code && (
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
-                        {leave.employee_code}
+          visibleLeaves.map((leave) => {
+            const initials = String(leave.employee_name || 'E')
+              .split(' ')
+              .map((p) => p[0])
+              .join('')
+              .slice(0, 2)
+              .toUpperCase();
+            const daysCnt = calcDays(leave.start_date, leave.end_date);
+            return (
+              <div
+                key={leave.id}
+                className="bg-white rounded-2xl border border-slate-200/80 p-4 sm:p-5 shadow-sm space-y-3"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        isHR && onSelectEmployee?.(leave.employee_code || leave.employee_id)
+                      }
+                      title={isHR ? `Open ${leave.employee_name} details` : undefined}
+                      className={`w-10 h-10 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0 ${
+                        isHR ? 'hover:bg-indigo-200 cursor-pointer transition' : ''
+                      }`}
+                    >
+                      {initials}
+                    </button>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            isHR && onSelectEmployee?.(leave.employee_code || leave.employee_id)
+                          }
+                          title={isHR ? `Open ${leave.employee_name} details` : undefined}
+                          className={`font-bold text-sm text-slate-900 text-left ${
+                            isHR ? 'hover:text-indigo-700 hover:underline cursor-pointer' : ''
+                          }`}
+                        >
+                          {leave.employee_name}
+                        </button>
+                        {leave.employee_code && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isHR && onSelectEmployee?.(leave.employee_code || leave.employee_id)
+                            }
+                            title={isHR ? `Open ${leave.employee_name} details` : undefined}
+                            className={`text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold ${
+                              isHR ? 'hover:bg-indigo-100 cursor-pointer underline-offset-2 hover:underline' : ''
+                            }`}
+                          >
+                            {leave.employee_code}
+                          </button>
+                        )}
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold uppercase">
+                          {leave.leave_type || 'casual'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>
+                          {leave.start_date} → {leave.end_date} ({daysCnt}{' '}
+                          {daysCnt === 1 ? 'Day' : 'Days'})
+                        </span>
+                      </p>
+                      <p className="text-xs text-slate-700 mt-1 flex items-start gap-1.5">
+                        <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                        <span>{leave.reason}</span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                    {statusBadge(leave.status)}
+                  </div>
+                </div>
+
+                {leave.review_note && (
+                  <div className="flex items-start gap-2 text-xs text-slate-600 bg-indigo-50/70 rounded-xl px-3.5 py-2.5 border border-indigo-100">
+                    <MessageSquare className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-semibold text-indigo-900">
+                        HR Note ({leave.reviewed_by_name || 'HR'}):{' '}
                       </span>
-                    )}
-                    <span className="text-xs text-slate-500 font-medium">
-                      {leave.start_date} → {leave.end_date}
-                    </span>
+                      {leave.review_note}
+                    </div>
                   </div>
-                </div>
-                {statusBadge(leave.status)}
+                )}
+
+                {isHR && leave.status === 'pending' && (
+                  <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row gap-2.5">
+                    <input
+                      type="text"
+                      value={notes[leave.id] || ''}
+                      onChange={(e) => setNotes((prev) => ({ ...prev, [leave.id]: e.target.value }))}
+                      placeholder="Optional HR confirmation note..."
+                      className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        onClick={() => handleReview(leave.id, 'approved')}
+                        disabled={reviewingId === leave.id}
+                        className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition disabled:opacity-60"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        onClick={() => handleReview(leave.id, 'rejected')}
+                        disabled={reviewingId === leave.id}
+                        className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition disabled:opacity-60"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
-
-              <p className="text-sm text-slate-700 bg-slate-50 rounded-xl p-3 border border-slate-100">
-                {leave.reason}
-              </p>
-
-              {leave.review_note && (
-                <div className="flex items-start gap-2 text-xs text-slate-600 bg-indigo-50/60 rounded-xl p-3 border border-indigo-100">
-                  <MessageSquare className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="font-semibold text-indigo-900">
-                      HR Note ({leave.reviewed_by_name || 'HR'}):{' '}
-                    </span>
-                    {leave.review_note}
-                  </div>
-                </div>
-              )}
-
-              {isHR && leave.status === 'pending' && (
-                <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row gap-2.5">
-                  <input
-                    type="text"
-                    value={notes[leave.id] || ''}
-                    onChange={(e) => setNotes((prev) => ({ ...prev, [leave.id]: e.target.value }))}
-                    placeholder="Optional HR confirmation note..."
-                    className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => handleReview(leave.id, 'approved')}
-                      disabled={reviewingId === leave.id}
-                      className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition disabled:opacity-60"
-                    >
-                      Approve
-                    </button>
-                    <button
-                      onClick={() => handleReview(leave.id, 'rejected')}
-                      disabled={reviewingId === leave.id}
-                      className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition disabled:opacity-60"
-                    >
-                      Reject
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
-      {/* HR Attendance Correction Requests */}
+      {/* HR Attendance Correction Requests Summary Bar + Collapsible List */}
       {isHR && (
-        <div className="space-y-3 pt-2">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">
-              Attendance Correction Requests ({corrections.length})
-            </h3>
-            <p className="text-xs text-slate-500">
-              Approving a correction automatically updates the employee&apos;s attendance record.
-            </p>
-          </div>
-          {corrections.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200/80 p-6 text-center text-xs text-slate-400">
-              No {filter === 'all' ? '' : filter} attendance correction requests.
+        <div className="space-y-3 pt-1">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+                <CalendarPlus className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Attendance Correction Requests ({corrections.length})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Approving a correction automatically updates the employee&apos;s attendance record.
+                </p>
+              </div>
             </div>
-          ) : (
-            corrections.map((corr) => (
+            <button
+              type="button"
+              onClick={() => setShowCorrections((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <span>{showCorrections ? 'Hide Requests' : 'View Requests'}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          {showCorrections &&
+            (corrections.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200/80 p-6 text-center text-xs text-slate-400">
+                No {filter === 'all' ? '' : filter} attendance correction requests.
+              </div>
+            ) : (
+              corrections.map((corr) => (
               <div
                 key={corr.id}
                 className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-3"
@@ -390,10 +559,25 @@ export default function LeavesView({ user, initialFilter = 'all' }) {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900">{corr.employee_name}</span>
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isHR && onSelectEmployee?.(corr.employee_code || corr.employee_id)
+                        }
+                        className="font-bold text-slate-900 hover:text-indigo-700 hover:underline cursor-pointer"
+                      >
+                        {corr.employee_name}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isHR && onSelectEmployee?.(corr.employee_code || corr.employee_id)
+                        }
+                        title={isHR ? `Open ${corr.employee_name} details` : undefined}
+                        className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold hover:bg-indigo-100 cursor-pointer hover:underline"
+                      >
                         {corr.employee_code}
-                      </span>
+                      </button>
                       <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">
                         {corr.issue_type}
                       </span>
@@ -449,8 +633,8 @@ export default function LeavesView({ user, initialFilter = 'all' }) {
                   </div>
                 )}
               </div>
-            ))
-          )}
+              ))
+            ))}
         </div>
       )}
     </div>

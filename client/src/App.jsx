@@ -103,6 +103,7 @@ export default function App() {
   // Navbar quick employee code search (HR)
   const [navSearch, setNavSearch] = useState('');
   const [navSelectedEmp, setNavSelectedEmp] = useState(null);
+  const [hrEmployees, setHrEmployees] = useState([]);
 
   // Sidebar & Navbar live summary data
   const [pendingLeavesCount, setPendingLeavesCount] = useState(0);
@@ -148,9 +149,13 @@ export default function App() {
       const stats = await api.getDashboardStats(7);
       if (user.role === 'hr') {
         setPendingLeavesCount(Number(stats.summary?.pendingLeaves || 0));
-        const notifData = await api.getNotifications();
+        const [notifData, empData] = await Promise.all([
+          api.getNotifications(),
+          api.getEmployees().catch(() => ({ employees: [] })),
+        ]);
         setNotifications(notifData.notifications || []);
         setUnreadCount(Number(notifData.unreadCount || 0));
+        setHrEmployees(empData.employees || []);
       } else {
         setEmpLateSummary(stats.monthlyLateSummary || null);
       }
@@ -190,12 +195,34 @@ export default function App() {
     }
   };
 
+  const openEmployeeDetails = (codeOrId) => {
+    if (!codeOrId || !isHR) return;
+    const val = String(codeOrId);
+    sessionStorage.setItem('hrams_selected_emp_att', val);
+    setNavSelectedEmp(val);
+    setActiveTab('attendance');
+  };
+
+  const navSearchQuery = navSearch.trim().toLowerCase();
+  const navSearchResults = navSearchQuery
+    ? hrEmployees
+        .filter(
+          (emp) =>
+            (emp.employee_code || '').toLowerCase().includes(navSearchQuery) ||
+            (emp.name || '').toLowerCase().includes(navSearchQuery) ||
+            (emp.department || '').toLowerCase().includes(navSearchQuery)
+        )
+        .slice(0, 6)
+    : [];
+
   const handleNavSearchSubmit = (e) => {
     e.preventDefault();
     const code = navSearch.trim();
     if (!code) return;
-    setNavSelectedEmp(code);
-    setActiveTab('attendance');
+    const target = navSearchResults[0]
+      ? navSearchResults[0].employee_code || navSearchResults[0].id
+      : code;
+    openEmployeeDetails(target);
     setNavSearch('');
   };
 
@@ -739,9 +766,58 @@ export default function App() {
                   type="text"
                   value={navSearch}
                   onChange={(e) => setNavSearch(e.target.value)}
-                  placeholder="Lookup code (e.g. YY-101)..."
-                  className="w-52 lg:w-64 pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
+                  placeholder="Search code or name (e.g. YY-101)..."
+                  className="w-56 lg:w-72 pl-8 pr-7 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
                 />
+                {navSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setNavSearch('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
+                  >
+                    ×
+                  </button>
+                )}
+                {navSearchQuery && (
+                  <div className="absolute left-0 right-0 top-full mt-1.5 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50">
+                    {navSearchResults.length === 0 ? (
+                      <div className="p-3 text-xs text-slate-400 text-center">
+                        No matching employees
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+                        {navSearchResults.map((emp) => (
+                          <button
+                            key={emp.id}
+                            type="button"
+                            onClick={() => {
+                              openEmployeeDetails(emp.employee_code || emp.id);
+                              setNavSearch('');
+                            }}
+                            className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left hover:bg-indigo-50/70 transition"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span className="w-7 h-7 rounded-full bg-indigo-100 text-indigo-700 text-[11px] font-bold flex items-center justify-center shrink-0">
+                                {emp.name.charAt(0)}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold text-slate-900 truncate">
+                                  {emp.name}
+                                </p>
+                                <p className="text-[10px] text-slate-500 truncate">
+                                  {emp.department || 'General'}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="shrink-0 text-[10px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold">
+                              {emp.employee_code}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </form>
             ) : (
               empLateSummary && (
@@ -859,7 +935,12 @@ export default function App() {
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 md:pb-8 max-w-6xl w-full mx-auto">
           {activeTab === 'dashboard' && (
-            <DashboardView key={`dash-${refreshKey}`} user={user} onNavigate={setActiveTab} />
+            <DashboardView
+              key={`dash-${refreshKey}`}
+              user={user}
+              onNavigate={setActiveTab}
+              onSelectEmployee={openEmployeeDetails}
+            />
           )}
           {(activeTab === 'attendance' || activeTab === 'gatepasses') && (
             <AttendanceView
@@ -871,10 +952,20 @@ export default function App() {
             />
           )}
           {activeTab === 'leaves' && (
-            <LeavesView key={`leaves-${refreshKey}`} user={user} initialFilter="all" />
+            <LeavesView
+              key={`leaves-${refreshKey}`}
+              user={user}
+              initialFilter="all"
+              onSelectEmployee={openEmployeeDetails}
+            />
           )}
           {activeTab === 'approvals' && isHR && (
-            <LeavesView key={`approvals-${refreshKey}`} user={user} initialFilter="pending" />
+            <LeavesView
+              key={`approvals-${refreshKey}`}
+              user={user}
+              initialFilter="pending"
+              onSelectEmployee={openEmployeeDetails}
+            />
           )}
           {(activeTab === 'shifts' || activeTab === 'holidays' || activeTab === 'reports') &&
             isHR && (

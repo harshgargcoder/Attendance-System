@@ -491,17 +491,36 @@ export default function EmployeeManagementView() {
                           <tr className="hover:bg-slate-50/60">
                             <td className="py-3 px-4">
                               <div className="flex items-center gap-2.5">
-                                <div className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedEmpId(emp.id)}
+                                  title={`Open ${emp.name} details`}
+                                  className="w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0 hover:bg-indigo-200 cursor-pointer transition"
+                                >
                                   {emp.name.charAt(0)}
-                                </div>
+                                </button>
                                 <div>
-                                  <p className="font-bold text-slate-900">{emp.name}</p>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedEmpId(emp.id)}
+                                    title={`Open ${emp.name} details`}
+                                    className="font-bold text-slate-900 hover:text-indigo-700 hover:underline cursor-pointer text-left"
+                                  >
+                                    {emp.name}
+                                  </button>
                                   <p className="text-[11px] text-slate-500">{emp.email}</p>
                                 </div>
                               </div>
                             </td>
-                            <td className="py-3 px-4 font-bold text-slate-700">
-                              {emp.employee_code}
+                            <td className="py-3 px-4">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedEmpId(emp.id)}
+                                title={`Open ${emp.name} details`}
+                                className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold text-xs hover:bg-indigo-100 hover:underline cursor-pointer"
+                              >
+                                {emp.employee_code}
+                              </button>
                             </td>
                             <td className="py-3 px-4">
                               <span

@@ -71,7 +71,7 @@ function StatCard({ title, value, subtitle, icon: Icon, accent }) {
   );
 }
 
-export default function DashboardView({ user, onNavigate }) {
+export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
   const isHR = user.role === 'hr';
   const [stats, setStats] = useState(null);
   const [days, setDays] = useState(14);
@@ -980,6 +980,7 @@ export default function DashboardView({ user, onNavigate }) {
           currentMonth={stats.currentMonth}
           onNavigate={onNavigate}
           onRefresh={loadStats}
+          onSelectEmployee={onSelectEmployee}
         />
       )}
 

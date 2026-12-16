@@ -364,7 +364,7 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                   <div>
                     <p className="text-slate-400">Monthly Late Usage</p>
                     <p className="font-bold text-amber-700 mt-0.5">
-                      {data.monthlyLateSummary.used} / {data.monthlyLateSummary.limit}m
+                      {data.summary?.monthlyLateUsed ?? 0} / {data.summary?.monthlyLateLimit ?? 30}m
                     </p>
                   </div>
                 </div>
@@ -532,7 +532,7 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                 month={month}
                 onMonthChange={setMonth}
                 records={data.attendanceRecords}
-                approvedLeaves={data.leaveRequests.filter((l) => l.status === 'approved')}
+                approvedLeaves={data.leaveRequests.filter((l) => l.status !== 'rejected')}
               />
 
               {/* Attendance Records Table */}

@@ -724,10 +724,10 @@ app.get('/api/attendance', requireAuth(pool), async (req, res) => {
       );
 
       const [approvedLeaves] = await pool.execute(
-        `SELECT l.id, l.start_date, l.end_date, l.reason, l.review_note, l.reviewed_at, r.name AS reviewed_by_name
+        `SELECT l.id, l.start_date, l.end_date, l.leave_type, l.status, l.reason, l.review_note, l.reviewed_at, r.name AS reviewed_by_name
          FROM leave_requests l
          LEFT JOIN users r ON r.id = l.reviewed_by
-         WHERE l.employee_id = ? AND l.status = 'approved'
+         WHERE l.employee_id = ? AND l.status IN ('approved', 'pending')
          ORDER BY l.start_date DESC`,
         [req.user.id]
       );

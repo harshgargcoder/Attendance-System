@@ -11,12 +11,18 @@ function formatDuration(mins) {
 function expandLeaveDates(startStr, endStr) {
   const dates = [];
   if (!startStr || !endStr) return dates;
-  const [sy, sm, sd] = startStr.split('-').map(Number);
-  const [ey, em, ed] = endStr.split('-').map(Number);
+  const cleanStart = String(startStr).slice(0, 10);
+  const cleanEnd = String(endStr).slice(0, 10);
+  const [sy, sm, sd] = cleanStart.split('-').map(Number);
+  const [ey, em, ed] = cleanEnd.split('-').map(Number);
+  if (!sy || !sm || !sd || !ey || !em || !ed) return dates;
   const cur = new Date(Date.UTC(sy, sm - 1, sd));
   const end = new Date(Date.UTC(ey, em - 1, ed));
   while (cur <= end && dates.length < 90) {
-    dates.push(cur.toISOString().slice(0, 10));
+    const y = cur.getUTCFullYear();
+    const m = String(cur.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(cur.getUTCDate()).padStart(2, '0');
+    dates.push(`${y}-${m}-${d}`);
     cur.setUTCDate(cur.getUTCDate() + 1);
   }
   return dates;
@@ -189,8 +195,14 @@ export default function AttendanceCalendar({
                     +{rec.late_minutes}m
                   </span>
                 ) : lv ? (
-                  <span className="text-[9px] px-1 rounded bg-indigo-200/80 text-indigo-900 font-bold">
-                    Leave
+                  <span
+                    className={`text-[9px] px-1 rounded font-bold ${
+                      lv.status === 'pending'
+                        ? 'bg-amber-200/80 text-amber-900'
+                        : 'bg-indigo-200/80 text-indigo-900'
+                    }`}
+                  >
+                    {lv.status === 'pending' ? 'Req' : 'Leave'}
                   </span>
                 ) : null}
               </div>
@@ -203,8 +215,12 @@ export default function AttendanceCalendar({
                     : 'Absent'}
                 </div>
               ) : lv ? (
-                <div className="text-[10px] font-semibold truncate w-full text-indigo-700">
-                  On Leave
+                <div
+                  className={`text-[10px] font-semibold truncate w-full ${
+                    lv.status === 'pending' ? 'text-amber-700' : 'text-indigo-700'
+                  }`}
+                >
+                  {lv.status === 'pending' ? 'Leave Req' : 'On Leave'}
                 </div>
               ) : (
                 <div className="text-[10px] text-slate-300">—</div>
