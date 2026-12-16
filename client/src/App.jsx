@@ -48,6 +48,7 @@ import HRWorkspaceViews from './components/HRWorkspaceViews';
 import EmployeeManagementView from './components/EmployeeManagementView';
 import SettingsPoliciesView from './components/SettingsPoliciesView';
 import ProfileModal from './components/ProfileModal';
+import BrandLogo from './components/BrandLogo';
 
 function formatLiveClock(date) {
   return date.toLocaleString('en-US', {
@@ -214,7 +215,7 @@ export default function App() {
   if (checkingAuth) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="text-sm font-medium text-slate-500">Loading AttendFlow...</div>
+        <div className="text-sm font-medium text-slate-500">Loading HRAMS...</div>
       </div>
     );
   }
@@ -399,11 +400,9 @@ export default function App() {
             <div className="space-y-4">
               <div className="flex items-center justify-between px-1 pt-1">
                 <div className="flex items-center gap-2.5">
-                  <div className="p-2 bg-indigo-600 text-white rounded-xl">
-                    <Building2 className="w-5 h-5" />
-                  </div>
+                  <BrandLogo size="md" />
                   <div>
-                    <h1 className="font-bold text-base text-slate-900 leading-tight">AttendFlow</h1>
+                    <h1 className="font-bold text-base text-slate-900 leading-tight">HRAMS</h1>
                     <p className="text-[11px] text-slate-500">
                       {isHR ? 'HR Portal' : 'Employee Portal'}
                     </p>
@@ -595,10 +594,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
-                className="p-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition"
-                title="Expand AttendFlow"
+                className="hover:opacity-90 transition"
+                title="Expand HRAMS"
               >
-                <Building2 className="w-5 h-5" />
+                <BrandLogo size="md" />
               </button>
 
               <nav className="flex flex-col items-center gap-1.5 w-full">
@@ -662,11 +661,9 @@ export default function App() {
           >
             <Menu className="w-5 h-5" />
           </button>
-          <div className="p-1.5 bg-indigo-600 text-white rounded-lg">
-            <Building2 className="w-4 h-4" />
-          </div>
+          <BrandLogo size="sm" />
           <div>
-            <h1 className="font-bold text-sm text-slate-900 leading-none">AttendFlow</h1>
+            <h1 className="font-bold text-sm text-slate-900 leading-none">HRAMS</h1>
             <p className="text-[11px] text-slate-500 mt-0.5">
               {user.name} ({isHR ? 'HR' : user.employee_code || 'Employee'})
             </p>
@@ -928,11 +925,9 @@ export default function App() {
           <div className="relative w-80 max-w-[85vw] bg-white h-full shadow-2xl flex flex-col z-10 overflow-y-auto pt-safe pb-safe">
             <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-indigo-600 text-white rounded-xl">
-                  <Building2 className="w-4 h-4" />
-                </div>
+                <BrandLogo size="sm" />
                 <div>
-                  <p className="font-bold text-sm text-slate-900 leading-none">AttendFlow</p>
+                  <p className="font-bold text-sm text-slate-900 leading-none">HRAMS</p>
                   <p className="text-[11px] text-slate-500 mt-0.5">
                     {isHR ? 'HR Portal' : 'Employee Portal'}
                   </p>

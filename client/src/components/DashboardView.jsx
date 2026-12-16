@@ -193,7 +193,7 @@ export default function DashboardView({ user, onNavigate }) {
             </style>
           </head>
           <body>
-            <h2>AttendFlow — Attendance Report</h2>
+            <h2>HRAMS — Attendance Report</h2>
             <p>Month: ${data.month} | Department: ${data.department} | Total Records: ${(data.rows || []).length}</p>
             <table>
               <thead>

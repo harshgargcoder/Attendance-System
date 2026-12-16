@@ -1,7 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#4f46e5"/>
-  <path d="M256 128L96 208l160 80 160-80-160-80z" fill="#ffffff"/>
-  <path d="M152 252v88c0 36 46 64 104 64s104-28 104-64v-88l-104 52-104-52z" fill="#e0e7ff"/>
-  <circle cx="384" cy="368" r="56" fill="#10b981"/>
-  <path d="M360 368l16 16 32-32" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="hramsGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="50%" stop-color="#7C3AED" />
+      <stop offset="100%" stop-color="#4338CA" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="16" fill="url(#hramsGrad)" />
+  <path d="M15 17V47M33 17V33M15 32H33" stroke="#FFFFFF" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="45" cy="21" r="5" fill="#FFFFFF" />
+  <path d="M31 43L37 49L51 35" stroke="#A5F3FC" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round" />
 </svg>

@@ -41,7 +41,7 @@ const DEFAULT_SETTINGS = {
   notifyLateArrival: true,
   notifyMissingPunch: true,
   notifyGatePass: true,
-  companyName: 'AttendFlow',
+  companyName: 'HRAMS',
   workingDays: 'Mon – Sat',
   shiftStart: '09:00',
   shiftEnd: '17:30',

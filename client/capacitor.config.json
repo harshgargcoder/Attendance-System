@@ -1,6 +1,6 @@
 {
   "appId": "com.attendflow.app",
-  "appName": "AttendFlow",
+  "appName": "HRAMS",
   "webDir": "dist",
   "server": {
     "androidScheme": "http",

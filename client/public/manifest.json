@@ -1,6 +1,6 @@
 {
-  "name": "AttendFlow — Attendance & Leave Portal",
-  "short_name": "AttendFlow",
+  "name": "HRAMS — HR & Attendance Management System",
+  "short_name": "HRAMS",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f8fafc",

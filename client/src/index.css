@@ -17,3 +17,109 @@
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
+
+/* Cinematic live login background animations */
+@keyframes kenBurns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.09) translate3d(-1.5%, -1.5%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes auroraDrift {
+  0% {
+    transform: translate3d(-6%, 0, 0) rotate(0deg) scale(1);
+    opacity: 0.45;
+  }
+  50% {
+    transform: translate3d(6%, -4%, 0) rotate(6deg) scale(1.12);
+    opacity: 0.7;
+  }
+  100% {
+    transform: translate3d(-6%, 0, 0) rotate(0deg) scale(1);
+    opacity: 0.45;
+  }
+}
+
+@keyframes floatSpark {
+  0% {
+    transform: translateY(0) translateX(0) scale(0.8);
+    opacity: 0;
+  }
+  25% {
+    opacity: 0.75;
+  }
+  75% {
+    opacity: 0.45;
+  }
+  100% {
+    transform: translateY(-90px) translateX(18px) scale(1.2);
+    opacity: 0;
+  }
+}
+
+.animate-ken-burns {
+  animation: kenBurns 24s ease-in-out infinite;
+}
+
+.animate-aurora {
+  animation: auroraDrift 16s ease-in-out infinite;
+}
+
+.animate-spark {
+  animation: floatSpark 9s ease-in-out infinite;
+}
+
+@keyframes windFlowSlow {
+  0% {
+    transform: translate3d(-4%, 0, 0) scaleY(1);
+  }
+  50% {
+    transform: translate3d(4%, -10px, 0) scaleY(1.06);
+  }
+  100% {
+    transform: translate3d(-4%, 0, 0) scaleY(1);
+  }
+}
+
+@keyframes windFlowFast {
+  0% {
+    transform: translate3d(4%, 4px, 0) scaleY(1.04);
+  }
+  50% {
+    transform: translate3d(-5%, -8px, 0) scaleY(0.96);
+  }
+  100% {
+    transform: translate3d(4%, 4px, 0) scaleY(1.04);
+  }
+}
+
+@keyframes windStrokeFlow {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -720;
+  }
+}
+
+.animate-wind-slow {
+  animation: windFlowSlow 11s ease-in-out infinite;
+}
+
+.animate-wind-fast {
+  animation: windFlowFast 8s ease-in-out infinite;
+}
+
+.animate-wind-stroke {
+  animation: windStrokeFlow 7s linear infinite;
+}
+
+.animate-wind-stroke-slow {
+  animation: windStrokeFlow 12s linear infinite reverse;
+}

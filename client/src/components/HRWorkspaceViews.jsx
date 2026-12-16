@@ -113,7 +113,7 @@ export default function HRWorkspaceViews({ section }) {
         )
         .join('');
       win.document.write(
-        `<html><head><title>Report</title><style>body{font-family:Arial;padding:24px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left}th{background:#f1f5f9}</style></head><body><h2>AttendFlow Report (${data.month})</h2><table><thead><tr><th>Code</th><th>Name</th><th>Dept</th><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Late</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`
+        `<html><head><title>Report</title><style>body{font-family:Arial;padding:24px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left}th{background:#f1f5f9}</style></head><body><h2>HRAMS Report (${data.month})</h2><table><thead><tr><th>Code</th><th>Name</th><th>Dept</th><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Late</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`
       );
       win.document.close();
       win.focus();

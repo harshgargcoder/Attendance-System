@@ -618,7 +618,7 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
               onClick={() =>
                 handlePrintSlip(
                   `Attendance Report - ${reportMonth}`,
-                  `<h1>AttendFlow · Monthly Attendance Report (${reportMonth})</h1>
+                  `<h1>HRAMS · Monthly Attendance Report (${reportMonth})</h1>
                    <p class="sub">${user.name} (${user.employee_code}) · ${user.department || 'Department'}</p>
                    <div class="box grid">
                      <div><div class="label">Present Days</div><div class="val">${presentCount}</div></div>
@@ -726,7 +726,7 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
         action: () =>
           handlePrintSlip(
             `Employee ID Card - ${user.employee_code}`,
-            `<h1>AttendFlow · Digital Employee ID Card</h1>
+            `<h1>HRAMS · Digital Employee ID Card</h1>
              <p class="sub">Official Organization Identification</p>
              <div class="box grid">
                <div><div class="label">Employee Name</div><div class="val">${user.name}</div></div>
@@ -747,7 +747,7 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
           handlePrintSlip(
             `Employment Confirmation - ${user.employee_code}`,
             `<h1>Employment Verification Certificate</h1>
-             <p class="sub">Issued via AttendFlow HR Portal</p>
+             <p class="sub">Issued via HRAMS HR Portal</p>
              <div class="box">
                <p>This is to confirm that <strong>${user.name}</strong> (Employee Code: <strong>${user.employee_code}</strong>) is currently employed as <strong>${user.designation || 'Employee'}</strong> in the <strong>${user.department || 'General'}</strong> department.</p>
                <p>Joining Date: <strong>${user.joining_date || 'N/A'}</strong> · Status: <strong>Active</strong></p>
