@@ -1,21 +1,119 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   ClipboardCheck,
   CalendarClock,
   LogOut,
-  GraduationCap,
+  Building2,
+  Bell,
+  AlertTriangle,
+  CheckCheck,
+  DoorOpen,
+  Search,
+  RefreshCw,
+  Clock,
+  UserCog,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Users,
+  ClipboardList,
+  CalendarDays,
+  BarChart3,
+  Settings,
+  User,
+  Lock,
+  Pin,
+  PinOff,
+  SlidersHorizontal,
+  ArrowUp,
+  ArrowDown,
+  Sun,
+  Moon,
+  Monitor,
+  X,
 } from 'lucide-react';
 import { api, getToken, setToken } from './api';
 import AuthScreen from './components/AuthScreen';
 import DashboardView from './components/DashboardView';
 import AttendanceView from './components/AttendanceView';
 import LeavesView from './components/LeavesView';
+import EmployeeProfileView from './components/EmployeeProfileView';
+import HRWorkspaceViews from './components/HRWorkspaceViews';
+import EmployeeManagementView from './components/EmployeeManagementView';
+import SettingsPoliciesView from './components/SettingsPoliciesView';
+import ProfileModal from './components/ProfileModal';
+
+function formatLiveClock(date) {
+  return date.toLocaleString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+const MENU_CONFIG_KEY = 'attendflow_hr_menu_config';
+const THEME_KEY = 'attendflow_theme';
 
 export default function App() {
   const [user, setUser] = useState(null);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [now, setNow] = useState(new Date());
+
+  // Sidebar collapse / pin / customize / theme state
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarPinned, setSidebarPinned] = useState(true);
+  const [showCustomizeMenu, setShowCustomizeMenu] = useState(false);
+  const [hiddenMenuIds, setHiddenMenuIds] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MENU_CONFIG_KEY) || '{}');
+      return saved.hidden || [];
+    } catch {
+      return [];
+    }
+  });
+  const [menuOrder, setMenuOrder] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(MENU_CONFIG_KEY) || '{}');
+      return saved.order || null;
+    } catch {
+      return null;
+    }
+  });
+  const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || 'light');
+
+  // Navbar quick employee code search (HR)
+  const [navSearch, setNavSearch] = useState('');
+  const [navSelectedEmp, setNavSelectedEmp] = useState(null);
+
+  // Sidebar & Navbar live summary data
+  const [pendingLeavesCount, setPendingLeavesCount] = useState(0);
+  const [empLateSummary, setEmpLateSummary] = useState(null);
+
+  // Navbar HR notifications & user dropdown state
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [profileModalTab, setProfileModalTab] = useState(null);
+  const notifRef = useRef(null);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(THEME_KEY, theme);
+    const root = document.documentElement;
+    const prefersDark = window.matchMedia?.('(prefers-color-scheme: dark)').matches;
+    const useDark = theme === 'dark' || (theme === 'system' && prefersDark);
+    root.classList.toggle('dark', useDark);
+  }, [theme]);
 
   useEffect(() => {
     const token = getToken();
@@ -30,10 +128,81 @@ export default function App() {
       .finally(() => setCheckingAuth(false));
   }, []);
 
+  const loadShellData = async () => {
+    if (!user) return;
+    try {
+      const stats = await api.getDashboardStats(7);
+      if (user.role === 'hr') {
+        setPendingLeavesCount(Number(stats.summary?.pendingLeaves || 0));
+        const notifData = await api.getNotifications();
+        setNotifications(notifData.notifications || []);
+        setUnreadCount(Number(notifData.unreadCount || 0));
+      } else {
+        setEmpLateSummary(stats.monthlyLateSummary || null);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    if (user) {
+      loadShellData();
+    } else {
+      setNotifications([]);
+      setUnreadCount(0);
+      setPendingLeavesCount(0);
+      setEmpLateSummary(null);
+    }
+  }, [user, activeTab, refreshKey]);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleMarkRead = async (id) => {
+    try {
+      await api.markNotificationRead(id);
+      setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: 1 } : n)));
+      setUnreadCount((c) => Math.max(c - 1, 0));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await api.markAllNotificationsRead();
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: 1 })));
+      setUnreadCount(0);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleNavSearchSubmit = (e) => {
+    e.preventDefault();
+    const code = navSearch.trim();
+    if (!code) return;
+    setNavSelectedEmp(code);
+    setActiveTab('attendance');
+    setNavSearch('');
+  };
+
   const handleLogout = () => {
     setToken(null);
     setUser(null);
     setActiveTab('dashboard');
+    setNotifOpen(false);
+    setUserMenuOpen(false);
+    setProfileModalTab(null);
+    setNavSelectedEmp(null);
   };
 
   if (checkingAuth) {
@@ -48,113 +217,656 @@ export default function App() {
     return <AuthScreen onAuthSuccess={(u) => setUser(u)} />;
   }
 
-  const navItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-    { id: 'attendance', label: 'Attendance', icon: ClipboardCheck },
-    { id: 'leaves', label: user.role === 'teacher' ? 'Approvals' : 'Leaves', icon: CalendarClock },
+  const isHR = user.role === 'hr';
+
+  const baseHrItems = [
+    { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'MAIN' },
+    { id: 'attendance', label: 'Attendance', icon: ClipboardCheck, group: 'MAIN' },
+    { id: 'leaves', label: 'Leave Management', icon: CalendarClock, group: 'MAIN' },
+    { id: 'gatepasses', label: 'Gate Passes', icon: DoorOpen, group: 'MAIN' },
+    { id: 'approvals', label: 'Approvals', icon: ClipboardList, badge: pendingLeavesCount, group: 'MAIN' },
+    { id: 'employees', label: 'Employee Management', icon: Users, group: 'WORKFORCE' },
+    { id: 'shifts', label: 'Shift Management', icon: Clock, group: 'WORKFORCE' },
+    { id: 'holidays', label: 'Holiday & Calendar', icon: CalendarDays, group: 'WORKFORCE' },
+    { id: 'reports', label: 'Reports & Analytics', icon: BarChart3, group: 'INSIGHTS' },
+    { id: 'profile', label: 'Settings & Policies', icon: Settings, group: 'ADMIN' },
   ];
+
+  const orderedHrItems = menuOrder
+    ? [...baseHrItems].sort((a, b) => {
+        const ia = menuOrder.indexOf(a.id);
+        const ib = menuOrder.indexOf(b.id);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      })
+    : baseHrItems;
+
+  const navItems = isHR
+    ? orderedHrItems.filter((item) => !hiddenMenuIds.includes(item.id))
+    : [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'MAIN' },
+        { id: 'attendance', label: 'Attendance & Gate Pass', icon: ClipboardCheck, group: 'MAIN' },
+        { id: 'leaves', label: 'Leaves', icon: CalendarClock, group: 'MAIN' },
+        { id: 'profile', label: 'My Profile', icon: UserCog, group: 'MAIN' },
+      ];
+
+  const activeNavLabel =
+    orderedHrItems.find((n) => n.id === activeTab)?.label ||
+    navItems.find((n) => n.id === activeTab)?.label ||
+    'Dashboard';
+
+  const groups = ['MAIN', 'WORKFORCE', 'INSIGHTS', 'ADMIN'];
+
+  const saveMenuConfig = (nextHidden, nextOrder) => {
+    setHiddenMenuIds(nextHidden);
+    setMenuOrder(nextOrder);
+    localStorage.setItem(MENU_CONFIG_KEY, JSON.stringify({ hidden: nextHidden, order: nextOrder }));
+  };
+
+  const moveMenuItem = (id, dir) => {
+    const curOrder = orderedHrItems.map((i) => i.id);
+    const idx = curOrder.indexOf(id);
+    const target = idx + dir;
+    if (idx === -1 || target < 0 || target >= curOrder.length) return;
+    const next = [...curOrder];
+    [next[idx], next[target]] = [next[target], next[idx]];
+    saveMenuConfig(hiddenMenuIds, next);
+  };
+
+  const toggleMenuVisibility = (id) => {
+    if (id === 'dashboard') return; // always keep dashboard
+    const next = hiddenMenuIds.includes(id)
+      ? hiddenMenuIds.filter((x) => x !== id)
+      : [...hiddenMenuIds, id];
+    saveMenuConfig(next, menuOrder);
+  };
+
+  const notificationBell = isHR && (
+    <div className="relative" ref={notifRef}>
+      <button
+        type="button"
+        onClick={() => {
+          const next = !notifOpen;
+          setNotifOpen(next);
+          if (next) loadShellData();
+        }}
+        className="relative p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-indigo-600 transition"
+        title="HR Notifications"
+      >
+        <Bell className="w-4 h-4" />
+        {unreadCount > 0 && (
+          <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center">
+            {unreadCount > 99 ? '99+' : unreadCount}
+          </span>
+        )}
+      </button>
+
+      {notifOpen && (
+        <div className="absolute right-0 mt-2 w-80 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 z-50 overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold text-slate-900">HR Notifications</span>
+              {unreadCount > 0 && (
+                <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-100 text-rose-700">
+                  {unreadCount} new
+                </span>
+              )}
+            </div>
+            {unreadCount > 0 && (
+              <button
+                type="button"
+                onClick={handleMarkAllRead}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-800"
+              >
+                <CheckCheck className="w-3.5 h-3.5" />
+                Mark all read
+              </button>
+            )}
+          </div>
+
+          {notifications.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-500">No notifications yet.</div>
+          ) : (
+            <div className="divide-y divide-slate-100 max-h-80 overflow-y-auto">
+              {notifications.slice(0, 20).map((n) => (
+                <div
+                  key={n.id}
+                  className={`p-3.5 flex items-start justify-between gap-2.5 ${
+                    n.is_read ? 'opacity-60' : 'bg-amber-50/40'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle
+                      className={`w-4 h-4 mt-0.5 shrink-0 ${
+                        n.type === 'late_limit_exceeded'
+                          ? 'text-rose-600'
+                          : n.type === 'half_day_exit'
+                          ? 'text-indigo-600'
+                          : 'text-amber-600'
+                      }`}
+                    />
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">{n.title}</p>
+                      <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                        {n.message}
+                      </p>
+                    </div>
+                  </div>
+                  {!n.is_read && (
+                    <button
+                      type="button"
+                      onClick={() => handleMarkRead(n.id)}
+                      className="text-[11px] font-semibold text-indigo-600 hover:underline shrink-0"
+                    >
+                      Read
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col md:flex-row">
-      {/* Desktop Sidebar */}
-      <aside className="hidden md:flex md:w-64 md:flex-col bg-white border-r border-slate-200/80 p-4 justify-between shrink-0">
-        <div className="space-y-6">
-          <div className="flex items-center gap-3 px-2 pt-1">
-            <div className="p-2 bg-indigo-600 text-white rounded-xl">
-              <GraduationCap className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="font-bold text-base text-slate-900 leading-tight">AttendFlow</h1>
-              <p className="text-[11px] text-slate-500 capitalize">{user.role} Portal</p>
-            </div>
-          </div>
+      {/* Desktop Sidebar: Expanded (left) vs Collapsed Icon Rail (right) */}
+      <aside
+        onMouseEnter={() => {
+          if (!sidebarPinned) setSidebarOpen(true);
+        }}
+        onMouseLeave={() => {
+          if (!sidebarPinned) setSidebarOpen(false);
+        }}
+        className={`hidden md:flex md:flex-col md:sticky md:top-0 md:h-screen md:overflow-y-auto bg-white border-r border-slate-200/80 justify-between shrink-0 transition-all duration-200 ${
+          sidebarOpen ? 'md:w-[272px] p-4' : 'md:w-[74px] py-4 px-2.5 items-center'
+        }`}
+      >
+        {sidebarOpen ? (
+          <>
+            {/* Expanded Sidebar */}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between px-1 pt-1">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 bg-indigo-600 text-white rounded-xl">
+                    <Building2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h1 className="font-bold text-base text-slate-900 leading-tight">AttendFlow</h1>
+                    <p className="text-[11px] text-slate-500">
+                      {isHR ? 'HR Portal' : 'Employee Portal'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setSidebarPinned((p) => !p)}
+                    title={sidebarPinned ? 'Unpin (auto-collapse)' : 'Pin sidebar open'}
+                    className={`p-1.5 rounded-lg transition ${
+                      sidebarPinned
+                        ? 'text-indigo-600 bg-indigo-50'
+                        : 'text-slate-400 hover:bg-slate-100'
+                    }`}
+                  >
+                    {sidebarPinned ? <Pin className="w-3.5 h-3.5" /> : <PinOff className="w-3.5 h-3.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSidebarOpen(false)}
+                    title="Collapse sidebar"
+                    className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
 
-          <nav className="space-y-1">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold transition ${
-                    active
-                      ? 'bg-indigo-50 text-indigo-700'
-                      : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              <nav className="space-y-3">
+                {groups.map((grp) => {
+                  const grpItems = navItems.filter((i) => i.group === grp);
+                  if (grpItems.length === 0) return null;
+                  return (
+                    <div key={grp} className="space-y-1">
+                      {isHR && (
+                        <p className="px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                          {grp}
+                        </p>
+                      )}
+                      {grpItems.map((item) => {
+                        const Icon = item.icon;
+                        const active = activeTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            onClick={() => {
+                              setNavSelectedEmp(null);
+                              setActiveTab(item.id);
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-[13px] font-semibold transition ${
+                              active
+                                ? 'bg-indigo-50 text-indigo-700'
+                                : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5 truncate">
+                              <Icon className="w-4 h-4 shrink-0" />
+                              <span className="truncate">{item.label}</span>
+                            </span>
+                            {item.badge > 0 && (
+                              <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-indigo-100 text-indigo-700">
+                                {item.badge}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </nav>
+
+              {/* Shift Policy Widget */}
+              <div className="mx-1 p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                    <Clock className="w-3.5 h-3.5 text-indigo-600" />
+                    Shift Policy
+                  </div>
+                  {isHR && (
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomizeMenu(true)}
+                      title="Customize Sidebar Menu"
+                      className="text-[11px] text-indigo-600 hover:underline inline-flex items-center gap-1 font-semibold"
+                    >
+                      <SlidersHorizontal className="w-3 h-3" />
+                      Customize
+                    </button>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-600 space-y-0.5">
+                  <p>
+                    Shift: <strong className="text-slate-800">09:00 AM – 05:30 PM</strong>
+                  </p>
+                  <p>
+                    Late Limit: <strong className="text-slate-800">30 min / month</strong>
+                  </p>
+                  <p>
+                    Half Day: <strong className="text-slate-800">&lt;= 4 hrs worked</strong>
+                  </p>
+                </div>
+                {!isHR && empLateSummary && (
+                  <div className="pt-1 border-t border-slate-200/80 space-y-1">
+                    <div className="flex justify-between text-[11px] font-semibold">
+                      <span className="text-slate-600">My Late Used</span>
+                      <span
+                        className={
+                          empLateSummary.exceeded > 0 ? 'text-rose-600' : 'text-indigo-700'
+                        }
+                      >
+                        {empLateSummary.used}/{empLateSummary.limit}m
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          empLateSummary.exceeded > 0 ? 'bg-rose-500' : 'bg-indigo-600'
+                        }`}
+                        style={{
+                          width: `${Math.min(
+                            Math.round((empLateSummary.used / empLateSummary.limit) * 100),
+                            100
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="border-t border-slate-200 pt-3 space-y-2.5 mt-3">
+              {/* Theme Switcher */}
+              <div className="flex items-center justify-between px-2 py-1 rounded-xl bg-slate-50 border border-slate-200/70">
+                <span className="text-[11px] font-semibold text-slate-600">Theme</span>
+                <div className="flex items-center gap-1">
+                  {[
+                    { id: 'light', icon: Sun, label: 'Light' },
+                    { id: 'dark', icon: Moon, label: 'Dark' },
+                    { id: 'system', icon: Monitor, label: 'System' },
+                  ].map((t) => {
+                    const TIcon = t.icon;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setTheme(t.id)}
+                        title={t.label}
+                        className={`p-1.5 rounded-lg text-[11px] transition ${
+                          theme === t.id
+                            ? 'bg-indigo-600 text-white'
+                            : 'text-slate-500 hover:bg-slate-200/70'
+                        }`}
+                      >
+                        <TIcon className="w-3.5 h-3.5" />
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="px-2">
+                <p className="text-sm font-bold text-slate-900 truncate">{user.name}</p>
+                <p className="text-xs text-slate-500 truncate">{user.email}</p>
+                <span
+                  className={`inline-block mt-1 text-[11px] px-2 py-0.5 rounded-full font-semibold ${
+                    isHR ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
-                  {item.label}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
+                  {isHR ? 'HR' : 'Employee'}
+                  {user.employee_code ? ` · ${user.employee_code}` : ''}
+                </span>
+              </div>
+              <button
+                onClick={handleLogout}
+                className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition"
+              >
+                <LogOut className="w-4 h-4" />
+                Sign Out
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            {/* Collapsed Icon-Only Sidebar */}
+            <div className="flex flex-col items-center gap-4 w-full">
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                className="p-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition"
+                title="Expand AttendFlow"
+              >
+                <Building2 className="w-5 h-5" />
+              </button>
 
-        <div className="border-t border-slate-200 pt-4 space-y-3">
-          <div className="px-2">
-            <p className="text-sm font-bold text-slate-900 truncate">{user.name}</p>
-            <p className="text-xs text-slate-500 truncate">{user.email}</p>
-            <span
-              className={`inline-block mt-1.5 text-[11px] px-2 py-0.5 rounded-full font-semibold capitalize ${
-                user.role === 'teacher'
-                  ? 'bg-indigo-100 text-indigo-700'
-                  : 'bg-emerald-100 text-emerald-700'
-              }`}
-            >
-              {user.role}
-              {user.roll_number ? ` · ${user.roll_number}` : ''}
-            </span>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition"
-          >
-            <LogOut className="w-4 h-4" />
-            Sign Out
-          </button>
-        </div>
+              <nav className="flex flex-col items-center gap-1.5 w-full">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const active = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        setNavSelectedEmp(null);
+                        setActiveTab(item.id);
+                      }}
+                      title={item.label}
+                      className={`relative p-2.5 rounded-xl transition ${
+                        active
+                          ? 'bg-indigo-100 text-indigo-700'
+                          : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                      }`}
+                    >
+                      <Icon className="w-5 h-5" />
+                      {item.badge > 0 && (
+                        <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-indigo-600" />
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
+            </div>
+
+            <div className="flex flex-col items-center gap-3 w-full pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setProfileModalTab('info')}
+                title={user.name}
+                className="w-9 h-9 rounded-full bg-indigo-600 text-white text-xs font-bold flex items-center justify-center"
+              >
+                {(user.name || 'U').charAt(0)}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSidebarOpen(true)}
+                title="Expand Sidebar"
+                className="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100 transition"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </>
+        )}
       </aside>
 
       {/* Mobile Top Bar */}
-      <header className="md:hidden sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200 px-4 pt-safe pb-3 flex items-center justify-between">
+      <header className="md:hidden sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 pt-safe pb-3 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           <div className="p-1.5 bg-indigo-600 text-white rounded-lg">
-            <GraduationCap className="w-4 h-4" />
+            <Building2 className="w-4 h-4" />
           </div>
           <div>
             <h1 className="font-bold text-sm text-slate-900 leading-none">AttendFlow</h1>
-            <p className="text-[11px] text-slate-500 capitalize mt-0.5">
-              {user.name} ({user.role})
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {user.name} ({isHR ? 'HR' : user.employee_code || 'Employee'})
             </p>
           </div>
         </div>
-        <button
-          onClick={handleLogout}
-          className="p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
-          title="Sign Out"
-        >
-          <LogOut className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-2">
+          {notificationBell}
+          <button
+            onClick={() => setRefreshKey((k) => k + 1)}
+            className="p-2 rounded-lg text-slate-500 hover:text-indigo-600 hover:bg-slate-100 transition"
+            title="Refresh"
+          >
+            <RefreshCw className="w-4 h-4" />
+          </button>
+          <button
+            onClick={handleLogout}
+            className="p-2 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
+            title="Sign Out"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 md:pb-8 max-w-6xl w-full mx-auto">
-        {activeTab === 'dashboard' && <DashboardView user={user} onNavigate={setActiveTab} />}
-        {activeTab === 'attendance' && <AttendanceView user={user} />}
-        {activeTab === 'leaves' && <LeavesView user={user} />}
-      </main>
+      {/* Right Column: Desktop Top Navbar + Main Content */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="hidden md:flex sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200/80 px-6 lg:px-8 h-16 items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="text-sm font-bold text-slate-900 truncate">{activeNavLabel}</span>
+            <span className="text-xs text-slate-400">·</span>
+            <span className="text-xs font-medium text-slate-500 whitespace-nowrap">
+              {formatLiveClock(now)}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            {isHR ? (
+              <form onSubmit={handleNavSearchSubmit} className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={navSearch}
+                  onChange={(e) => setNavSearch(e.target.value)}
+                  placeholder="Lookup code (e.g. YY-101)..."
+                  className="w-52 lg:w-64 pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500 transition"
+                />
+              </form>
+            ) : (
+              empLateSummary && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 font-semibold">
+                    Shift: 09:00 AM – 05:30 PM
+                  </span>
+                  <span
+                    className={`text-xs px-2.5 py-1 rounded-xl font-semibold ${
+                      empLateSummary.exceeded > 0
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-50 text-amber-800 border border-amber-200'
+                    }`}
+                  >
+                    Late: {empLateSummary.used}/{empLateSummary.limit}m
+                  </span>
+                </div>
+              )
+            )}
+
+            <button
+              type="button"
+              onClick={() => setRefreshKey((k) => k + 1)}
+              className="p-2 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-indigo-600 transition"
+              title="Refresh data"
+            >
+              <RefreshCw className="w-4 h-4" />
+            </button>
+
+            {notificationBell}
+
+            <div
+              className="relative pl-2 border-l border-slate-200"
+              onMouseEnter={() => setUserMenuOpen(true)}
+              onMouseLeave={() => setUserMenuOpen(false)}
+            >
+              <button
+                type="button"
+                onClick={() => setUserMenuOpen((v) => !v)}
+                className="flex items-center gap-2 py-1 px-2 rounded-xl hover:bg-slate-100 transition cursor-pointer"
+              >
+                <span className="text-xs font-semibold text-slate-700">{user.name}</span>
+                <span
+                  className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
+                    isHR ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'
+                  }`}
+                >
+                  {isHR ? 'HR' : user.employee_code || 'Employee'}
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+              </button>
+
+              {userMenuOpen && (
+                <div className="absolute right-0 top-full pt-1.5 w-60 z-50">
+                  <div className="bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden">
+                    <div className="px-4 py-3 bg-slate-50/80 border-b border-slate-100">
+                      <p className="text-xs font-bold text-slate-900 truncate">{user.name}</p>
+                      <p className="text-[11px] text-slate-500 truncate">{user.email}</p>
+                    </div>
+
+                    <div className="p-1.5 space-y-0.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileModalTab('info');
+                          setUserMenuOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition"
+                      >
+                        <User className="w-3.5 h-3.5" />
+                        My Profile
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setProfileModalTab('password');
+                          setUserMenuOpen(false);
+                        }}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition"
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        Change Password
+                      </button>
+                      {isHR && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileModalTab('notifications');
+                            setUserMenuOpen(false);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition"
+                        >
+                          <Bell className="w-3.5 h-3.5" />
+                          Notification Settings
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="p-1.5 border-t border-slate-100">
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        Sign Out
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 md:pb-8 max-w-6xl w-full mx-auto">
+          {activeTab === 'dashboard' && (
+            <DashboardView key={`dash-${refreshKey}`} user={user} onNavigate={setActiveTab} />
+          )}
+          {(activeTab === 'attendance' || activeTab === 'gatepasses') && (
+            <AttendanceView
+              key={`att-${refreshKey}-${activeTab}`}
+              user={user}
+              selectedEmployeeFromNav={navSelectedEmp}
+              onClearNavEmployee={() => setNavSelectedEmp(null)}
+              filterGatePassOnly={activeTab === 'gatepasses'}
+            />
+          )}
+          {activeTab === 'leaves' && (
+            <LeavesView key={`leaves-${refreshKey}`} user={user} initialFilter="all" />
+          )}
+          {activeTab === 'approvals' && isHR && (
+            <LeavesView key={`approvals-${refreshKey}`} user={user} initialFilter="pending" />
+          )}
+          {(activeTab === 'shifts' || activeTab === 'holidays' || activeTab === 'reports') &&
+            isHR && (
+              <HRWorkspaceViews key={`ws-${activeTab}-${refreshKey}`} section={activeTab} />
+            )}
+          {activeTab === 'employees' && isHR && (
+            <EmployeeManagementView key={`emps-${refreshKey}`} />
+          )}
+          {activeTab === 'profile' && isHR && (
+            <SettingsPoliciesView
+              key={`settings-${refreshKey}`}
+              user={user}
+              onUserUpdated={(updated) => setUser(updated)}
+              onNavigate={setActiveTab}
+            />
+          )}
+          {activeTab === 'profile' && !isHR && (
+            <EmployeeProfileView
+              key={`emp-profile-${refreshKey}`}
+              user={user}
+              onUserUpdated={(updated) => setUser(updated)}
+            />
+          )}
+        </main>
+      </div>
 
       {/* Mobile Bottom Navigation (APK-style) */}
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-20 bg-white border-t border-slate-200 px-2 pt-1.5 pb-safe flex justify-around">
-        {navItems.map((item) => {
+        {navItems.slice(0, 4).map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
             <button
               key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center gap-1 py-1 px-4 rounded-xl text-[11px] font-semibold transition ${
+              onClick={() => {
+                setNavSelectedEmp(null);
+                setActiveTab(item.id);
+              }}
+              className={`flex flex-col items-center gap-1 py-1 px-3 rounded-xl text-[11px] font-semibold transition ${
                 active ? 'text-indigo-600' : 'text-slate-500'
               }`}
             >
@@ -164,6 +876,105 @@ export default function App() {
           );
         })}
       </nav>
+
+      {/* Customize Sidebar Menu Modal */}
+      {showCustomizeMenu && isHR && (
+        <div className="fixed inset-0 z-50 bg-slate-900/45 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
+                  <SlidersHorizontal className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Customize Menu</h3>
+                  <p className="text-[11px] text-slate-500">
+                    Show, hide, or reorder menu items for your organization.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCustomizeMenu(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 divide-y divide-slate-100 max-h-80 overflow-y-auto">
+              {orderedHrItems.map((item, idx) => {
+                const Icon = item.icon;
+                const visible = !hiddenMenuIds.includes(item.id);
+                return (
+                  <div key={item.id} className="py-2 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex flex-col">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveMenuItem(item.id, -1)}
+                          className="text-slate-400 hover:text-slate-700 disabled:opacity-30"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === orderedHrItems.length - 1}
+                          onClick={() => moveMenuItem(item.id, 1)}
+                          className="text-slate-400 hover:text-slate-700 disabled:opacity-30"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <Icon className="w-4 h-4 text-slate-500" />
+                      <span className="font-semibold text-slate-800">{item.label}</span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={item.id === 'dashboard'}
+                      onClick={() => toggleMenuVisibility(item.id)}
+                      className={`w-10 h-5 rounded-full relative transition-colors disabled:opacity-50 ${
+                        visible ? 'bg-indigo-600' : 'bg-slate-300'
+                      }`}
+                    >
+                      <span
+                        className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white shadow transition-transform ${
+                          visible ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="px-5 py-3 border-t border-slate-100 flex justify-between">
+              <button
+                type="button"
+                onClick={() => saveMenuConfig([], null)}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Reset to Default
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCustomizeMenu(false)}
+                className="px-4 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {profileModalTab && (
+        <ProfileModal
+          user={user}
+          initialTab={profileModalTab}
+          onClose={() => setProfileModalTab(null)}
+          onUserUpdated={(updated) => setUser(updated)}
+        />
+      )}
     </div>
   );
 }

@@ -7,21 +7,22 @@ function todayISO() {
   return d.toISOString().slice(0, 10);
 }
 
-export default function LeavesView({ user }) {
-  const isTeacher = user.role === 'teacher';
+export default function LeavesView({ user, initialFilter = 'all' }) {
+  const isHR = user.role === 'hr';
   const [leaves, setLeaves] = useState([]);
-  const [filter, setFilter] = useState('all');
+  const [filter, setFilter] = useState(initialFilter);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
 
-  // Student form state
+  // Employee form state
   const [startDate, setStartDate] = useState(todayISO());
   const [endDate, setEndDate] = useState(todayISO());
+  const [leaveType, setLeaveType] = useState('casual');
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Teacher review notes per leave id
+  // HR review notes per leave id
   const [notes, setNotes] = useState({});
   const [reviewingId, setReviewingId] = useState(null);
 
@@ -39,6 +40,10 @@ export default function LeavesView({ user }) {
   };
 
   useEffect(() => {
+    setFilter(initialFilter);
+  }, [initialFilter]);
+
+  useEffect(() => {
     loadLeaves();
   }, [filter]);
 
@@ -48,9 +53,9 @@ export default function LeavesView({ user }) {
     setError('');
     setSuccess('');
     try {
-      await api.applyLeave({ startDate, endDate, reason });
+      await api.applyLeave({ startDate, endDate, leaveType, reason });
       setReason('');
-      setSuccess('Leave application submitted! Awaiting teacher confirmation.');
+      setSuccess('Leave application submitted! Awaiting HR confirmation.');
       await loadLeaves();
     } catch (err) {
       setError(err.message);
@@ -94,7 +99,7 @@ export default function LeavesView({ user }) {
     return (
       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">
         <Clock className="w-3.5 h-3.5" />
-        Pending Teacher Approval
+        Pending HR Approval
       </span>
     );
   };
@@ -104,12 +109,12 @@ export default function LeavesView({ user }) {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-900">
-            {isTeacher ? 'Leave Approvals' : 'Leave Applications'}
+            {isHR ? 'Leave Approvals' : 'Leave Applications'}
           </h2>
           <p className="text-sm text-slate-500">
-            {isTeacher
-              ? 'Approve or reject student leave requests (Teacher confirmation required)'
-              : 'Apply for leave — approval is granted by teacher confirmation only'}
+            {isHR
+              ? 'Approve or reject employee leave requests (HR confirmation required)'
+              : 'Apply for leave — approval is granted by HR confirmation only'}
           </p>
         </div>
 
@@ -139,8 +144,8 @@ export default function LeavesView({ user }) {
         </div>
       )}
 
-      {/* Student Leave Application Form */}
-      {!isTeacher && (
+      {/* Employee Leave Application Form */}
+      {!isHR && (
         <form
           onSubmit={handleApplyLeave}
           className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4"
@@ -149,7 +154,19 @@ export default function LeavesView({ user }) {
             <CalendarPlus className="w-4 h-4 text-indigo-600" />
             Apply for Leave
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">Leave Type</label>
+              <select
+                value={leaveType}
+                onChange={(e) => setLeaveType(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              >
+                <option value="casual">Casual Leave</option>
+                <option value="sick">Sick Leave</option>
+                <option value="earned">Earned Leave</option>
+              </select>
+            </div>
             <div>
               <label className="block text-xs font-semibold text-slate-600 mb-1">Start Date</label>
               <input
@@ -215,11 +232,11 @@ export default function LeavesView({ user }) {
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-bold text-sm text-slate-900">
-                      {leave.student_name}
+                      {leave.employee_name}
                     </span>
-                    {leave.student_roll_number && (
+                    {leave.employee_code && (
                       <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
-                        {leave.student_roll_number}
+                        {leave.employee_code}
                       </span>
                     )}
                     <span className="text-xs text-slate-500 font-medium">
@@ -239,20 +256,20 @@ export default function LeavesView({ user }) {
                   <MessageSquare className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                   <div>
                     <span className="font-semibold text-indigo-900">
-                      Teacher Note ({leave.reviewed_by_name || 'Teacher'}):{' '}
+                      HR Note ({leave.reviewed_by_name || 'HR'}):{' '}
                     </span>
                     {leave.review_note}
                   </div>
                 </div>
               )}
 
-              {isTeacher && leave.status === 'pending' && (
+              {isHR && leave.status === 'pending' && (
                 <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row gap-2.5">
                   <input
                     type="text"
                     value={notes[leave.id] || ''}
                     onChange={(e) => setNotes((prev) => ({ ...prev, [leave.id]: e.target.value }))}
-                    placeholder="Optional teacher confirmation note..."
+                    placeholder="Optional HR confirmation note..."
                     className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
                   <div className="flex gap-2">

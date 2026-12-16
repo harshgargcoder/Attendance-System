@@ -50,10 +50,10 @@ async function request(path, options = {}) {
 }
 
 export const api = {
-  login: (email, password) =>
+  login: (identifier, password) =>
     request('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ identifier, password }),
     }),
   register: (payload) =>
     request('/api/auth/register', {
@@ -61,12 +61,43 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   me: () => request('/api/auth/me'),
+  updateProfile: (payload) =>
+    request('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  createEmployee: (payload) =>
+    request('/api/employees', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  bulkCreateEmployees: (employees) =>
+    request('/api/employees/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ employees }),
+    }),
+  updateEmployee: (id, payload) =>
+    request(`/api/employees/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   getDashboardStats: (days = 14) => request(`/api/dashboard/stats?days=${days}`),
-  getStudents: (date) => request(`/api/students${date ? `?date=${encodeURIComponent(date)}` : ''}`),
+  getEmployees: (date) => request(`/api/employees${date ? `?date=${encodeURIComponent(date)}` : ''}`),
+  getEmployeeDetails: (idOrCode, month) =>
+    request(
+      `/api/employees/${encodeURIComponent(idOrCode)}/details${
+        month ? `?month=${encodeURIComponent(month)}` : ''
+      }`
+    ),
+  adjustEmployeeProfile: (idOrCode, payload) =>
+    request(`/api/employees/${encodeURIComponent(idOrCode)}/adjustments`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   getAttendance: (params = {}) => {
     const qs = new URLSearchParams();
     if (params.date) qs.set('date', params.date);
-    if (params.studentId) qs.set('studentId', String(params.studentId));
+    if (params.employeeId) qs.set('employeeId', String(params.employeeId));
     const q = qs.toString();
     return request(`/api/attendance${q ? `?${q}` : ''}`);
   },
@@ -80,6 +111,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ date, entries }),
     }),
+  getNotifications: () => request('/api/notifications'),
+  markNotificationRead: (id) =>
+    request(`/api/notifications/${id}/read`, { method: 'PATCH' }),
+  markAllNotificationsRead: () =>
+    request('/api/notifications/read-all', { method: 'PATCH' }),
   getLeaves: (status) => request(`/api/leaves${status ? `?status=${encodeURIComponent(status)}` : ''}`),
   applyLeave: (payload) =>
     request('/api/leaves', {
@@ -91,4 +127,60 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ status, reviewNote }),
     }),
+  getHolidays: () => request('/api/holidays'),
+  createHoliday: (payload) =>
+    request('/api/holidays', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteHoliday: (id) =>
+    request(`/api/holidays/${id}`, {
+      method: 'DELETE',
+    }),
+  getSettings: () => request('/api/settings'),
+  saveSettings: (settings) =>
+    request('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ settings }),
+    }),
+  getShifts: () => request('/api/shifts'),
+  createShift: (payload) =>
+    request('/api/shifts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateShift: (id, payload) =>
+    request(`/api/shifts/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  assignEmployeeShift: (idOrBulk, payload) =>
+    request(`/api/employees/${idOrBulk}/shift`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
+  getExportData: (month, department = 'all') =>
+    request(
+      `/api/attendance/export?month=${encodeURIComponent(month)}&department=${encodeURIComponent(
+        department
+      )}&format=json`
+    ),
+  downloadExportCsv: async (month, department = 'all') => {
+    const baseUrl = getApiBaseUrl();
+    const token = getToken();
+    const res = await fetch(
+      `${baseUrl}/api/attendance/export?month=${encodeURIComponent(
+        month
+      )}&department=${encodeURIComponent(department)}&format=csv`,
+      { headers: token ? { Authorization: `Bearer ${token}` } : {} }
+    );
+    if (!res.ok) throw new Error('Failed to export CSV');
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `attendance-${month}${department !== 'all' ? `-${department}` : ''}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
 };

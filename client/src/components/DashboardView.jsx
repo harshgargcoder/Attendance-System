@@ -17,15 +17,35 @@ import {
 import {
   Users,
   CheckCircle2,
-  XCircle,
   Clock,
   TrendingUp,
   CalendarCheck,
   Sparkles,
+  Bell,
+  UserX,
+  ClipboardList,
+  Download,
+  FileText,
+  Radio,
 } from 'lucide-react';
-import { api } from '../api';
+import { api, getApiBaseUrl, getToken } from '../api';
+import HROperationsSections from './HROperationsSections';
 
-const PIE_COLORS = ['#10b981', '#f43f5e'];
+const PIE_COLORS = ['#10b981', '#f59e0b', '#f43f5e'];
+const PUNCTUALITY_COLORS = ['#10b981', '#f59e0b', '#f43f5e'];
+const LEAVE_COLORS = ['#4f46e5', '#06b6d4', '#10b981', '#f59e0b'];
+
+function currentHHMM() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function formatDuration(mins) {
+  if (mins == null) return '—';
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${h}h ${m}m`;
+}
 
 function StatCard({ title, value, subtitle, icon: Icon, accent }) {
   const accents = {
@@ -49,17 +69,28 @@ function StatCard({ title, value, subtitle, icon: Icon, accent }) {
 }
 
 export default function DashboardView({ user, onNavigate }) {
+  const isHR = user.role === 'hr';
   const [stats, setStats] = useState(null);
   const [days, setDays] = useState(14);
   const [loading, setLoading] = useState(true);
   const [marking, setMarking] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const [entryTime, setEntryTime] = useState(currentHHMM());
+  const [exitTime, setExitTime] = useState('');
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [exportDept, setExportDept] = useState('all');
+  const [exportMonth, setExportMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [exporting, setExporting] = useState(false);
 
   const loadStats = async () => {
     setLoading(true);
     try {
       const data = await api.getDashboardStats(days);
       setStats(data);
+      if (data.role === 'employee') {
+        if (data.summary?.todayEntryTime) setEntryTime(data.summary.todayEntryTime);
+        if (data.summary?.todayExitTime) setExitTime(data.summary.todayExitTime);
+      }
     } catch (err) {
       setFeedback(err.message);
     } finally {
@@ -71,12 +102,126 @@ export default function DashboardView({ user, onNavigate }) {
     loadStats();
   }, [days]);
 
-  const handleQuickMarkPresent = async () => {
+  // Live Check-in / Check-out SSE stream for HR
+  useEffect(() => {
+    if (!isHR) return;
+    const token = getToken();
+    if (!token) return;
+    const baseUrl = getApiBaseUrl();
+    const es = new EventSource(`${baseUrl}/api/events/stream?token=${encodeURIComponent(token)}`);
+    es.onopen = () => setLiveConnected(true);
+    es.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.type === 'attendance_updated' || msg.type === 'leave_applied') {
+          loadStats();
+        }
+      } catch {
+        // ignore
+      }
+    };
+    es.onerror = () => setLiveConnected(false);
+    return () => {
+      es.close();
+      setLiveConnected(false);
+    };
+  }, [isHR, days]);
+
+  const handleExportCsv = async () => {
+    setExporting(true);
+    try {
+      await api.downloadExportCsv(exportMonth, exportDept);
+    } catch (err) {
+      setFeedback(err.message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    setExporting(true);
+    try {
+      const data = await api.getExportData(exportMonth, exportDept);
+      const win = window.open('', '_blank', 'width=960,height=700');
+      if (!win) {
+        setFeedback('Please allow popups to print/save PDF.');
+        return;
+      }
+      const rowsHtml = (data.rows || [])
+        .map(
+          (r) => `
+          <tr>
+            <td>${r.employee_code || ''}</td>
+            <td>${r.name || ''}</td>
+            <td>${r.department || ''}</td>
+            <td>${r.date || ''}</td>
+            <td>${String(r.status || '').toUpperCase()}</td>
+            <td>${r.entry_time || '—'}</td>
+            <td>${r.exit_time || '—'}</td>
+            <td>${r.late_minutes || 0}m</td>
+            <td>${r.gate_pass_out ? `${r.gate_pass_out}–${r.gate_pass_in || '—'} (${r.gate_pass_reason})` : '—'}</td>
+          </tr>`
+        )
+        .join('');
+      win.document.write(`
+        <html>
+          <head>
+            <title>Attendance Report - ${data.month} (${data.department})</title>
+            <style>
+              body { font-family: Arial, sans-serif; padding: 24px; color: #0f172a; }
+              h2 { margin: 0 0 4px; }
+              p { margin: 0 0 16px; color: #475569; font-size: 13px; }
+              table { width: 100%; border-collapse: collapse; font-size: 12px; }
+              th, td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; }
+              th { background: #f1f5f9; font-weight: bold; }
+            </style>
+          </head>
+          <body>
+            <h2>AttendFlow — Attendance Report</h2>
+            <p>Month: ${data.month} | Department: ${data.department} | Total Records: ${(data.rows || []).length}</p>
+            <table>
+              <thead>
+                <tr>
+                  <th>Code</th><th>Name</th><th>Department</th><th>Date</th>
+                  <th>Status</th><th>In</th><th>Out</th><th>Late</th><th>Gate Pass</th>
+                </tr>
+              </thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </body>
+        </html>
+      `);
+      win.document.close();
+      win.focus();
+      win.print();
+    } catch (err) {
+      setFeedback(err.message);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleEmployeeTimeSubmit = async (e) => {
+    e.preventDefault();
     setMarking(true);
     setFeedback('');
     try {
-      await api.markAttendance({ status: 'present' });
-      setFeedback('Marked present for today!');
+      const res = await api.markAttendance({
+        entryTime,
+        exitTime: exitTime || undefined,
+      });
+      const rec = res.record;
+      if (rec.status === 'half_day') {
+        setFeedback(
+          `Exit logged (${rec.exit_time}). Worked ${formatDuration(rec.worked_minutes)} (<= 4 hrs) — marked as Half Day.`
+        );
+      } else if (rec.late_minutes > 0) {
+        setFeedback(
+          `Checked in at ${rec.entry_time} (${rec.late_minutes} min late). Marked down ${rec.late_minutes} min & HR notified.`
+        );
+      } else {
+        setFeedback('Attendance time saved!');
+      }
       await loadStats();
     } catch (err) {
       setFeedback(err.message);
@@ -97,23 +242,90 @@ export default function DashboardView({ user, onNavigate }) {
 
   if (!stats) return null;
 
-  const isTeacher = user.role === 'teacher';
-  const { summary, dailyTrend = [], statusBreakdown = [], studentRates = [] } = stats;
+  const {
+    summary,
+    dailyTrend = [],
+    statusBreakdown = [],
+    employeeRates = [],
+    punctualityAnalytics = [],
+    leaveAnalytics = [],
+    monthlyLateSummary,
+    approvedLeavesList = [],
+  } = stats;
+  const departments = Array.from(
+    new Set((stats.operations?.departmentStats || []).map((d) => d.department))
+  );
 
   return (
     <div className="space-y-6">
       {/* Header & Range Filter */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">
-            {isTeacher ? 'Class Attendance Dashboard' : 'My Attendance Dashboard'}
-          </h2>
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-xl font-bold text-slate-900">
+              {isHR ? 'HR Attendance Dashboard' : 'My Attendance Dashboard'}
+            </h2>
+            {isHR && (
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                  liveConnected
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : 'bg-slate-100 text-slate-500'
+                }`}
+              >
+                <Radio className="w-3 h-3" />
+                {liveConnected ? 'Live' : 'Connecting'}
+              </span>
+            )}
+          </div>
           <p className="text-sm text-slate-500">
-            Overview and analytics as of {stats.today}
+            Shift: {stats.shiftStartTime || '09:00'} – {stats.shiftEndTime || '17:30'} · 30 min/month
+            late allowance · As of {stats.today}
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {isHR && (
+            <div className="flex flex-wrap items-center gap-2 bg-white px-2.5 py-1.5 rounded-xl border border-slate-200">
+              <input
+                type="month"
+                value={exportMonth}
+                onChange={(e) => setExportMonth(e.target.value)}
+                className="text-xs font-semibold text-slate-700 focus:outline-none"
+              />
+              <select
+                value={exportDept}
+                onChange={(e) => setExportDept(e.target.value)}
+                className="text-xs font-semibold text-slate-700 bg-transparent border-l border-slate-200 pl-2 focus:outline-none"
+              >
+                <option value="all">All Depts</option>
+                {departments.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={handleExportCsv}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold transition disabled:opacity-50"
+              >
+                <Download className="w-3 h-3" />
+                Excel
+              </button>
+              <button
+                type="button"
+                disabled={exporting}
+                onClick={handleExportPdf}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-semibold transition disabled:opacity-50"
+              >
+                <FileText className="w-3 h-3" />
+                PDF
+              </button>
+            </div>
+          )}
+
           {[7, 14, 30].map((d) => (
             <button
               key={d}
@@ -130,43 +342,99 @@ export default function DashboardView({ user, onNavigate }) {
         </div>
       </div>
 
-      {/* Student Quick Check-In Banner */}
-      {!isTeacher && (
-        <div className="bg-gradient-to-r from-indigo-600 to-indigo-500 rounded-2xl p-5 text-white shadow-md flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-indigo-100 text-xs font-semibold uppercase tracking-wider">
-              <Sparkles className="w-4 h-4" />
-              Today&apos;s Status: {summary.todayStatus}
+      {/* Employee Quick Entry & Exit Banner */}
+      {!isHR && (
+        <form
+          onSubmit={handleEmployeeTimeSubmit}
+          className="bg-gradient-to-r from-indigo-600 to-indigo-500 rounded-2xl p-5 text-white shadow-md space-y-4"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2 text-indigo-100 text-xs font-semibold uppercase tracking-wider">
+                <Sparkles className="w-4 h-4" />
+                Today&apos;s Status: {String(summary.todayStatus).replace('_', ' ')}
+              </div>
+              <h3 className="text-lg font-bold mt-1">
+                {summary.todayStatus === 'half_day'
+                  ? `Half Day Marked (${formatDuration(summary.todayWorkedMinutes)} worked)`
+                  : summary.todayStatus === 'present'
+                  ? `Checked in at ${summary.todayEntryTime || '—'}${
+                      summary.todayLateMinutes > 0 ? ` (+${summary.todayLateMinutes}m late)` : ''
+                    }`
+                  : summary.todayStatus === 'absent'
+                  ? 'Marked Absent by HR'
+                  : 'Log your Entry & Exit Time for today'}
+              </h3>
+              <p className="text-xs text-indigo-100 mt-0.5">
+                Entry after 09:00 notifies HR &amp; deducts from your 30 min/month allowance. Exit
+                within 4 hrs marks Half Day.
+              </p>
+              {summary.todayGatePassOut && (
+                <div className="flex flex-wrap gap-2 mt-2 text-[11px] text-indigo-50">
+                  <span className="px-2 py-0.5 rounded-lg bg-white/15">
+                    Gate Pass: {summary.todayGatePassOut}–{summary.todayGatePassIn || '—'} (
+                    {summary.todayGatePassReason})
+                  </span>
+                </div>
+              )}
             </div>
-            <h3 className="text-lg font-bold mt-1">
-              {summary.todayStatus === 'present'
-                ? 'You are marked Present today'
-                : summary.todayStatus === 'absent'
-                ? 'Marked Absent by Teacher'
-                : 'Ready to check in for today?'}
-            </h3>
-            <p className="text-xs text-indigo-100 mt-0.5">
-              Students can mark themselves Present only. Need time off? Apply for leave.
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {summary.todayStatus === 'unmarked' && (
+            <div className="flex flex-wrap gap-2 self-start sm:self-center">
               <button
-                onClick={handleQuickMarkPresent}
+                type="button"
+                onClick={() => onNavigate('attendance')}
+                className="px-4 py-2 bg-white/15 hover:bg-white/25 text-white font-semibold text-xs rounded-xl border border-white/20 transition"
+              >
+                Gate Pass &amp; History
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('leaves')}
+                className="px-4 py-2 bg-indigo-700/60 hover:bg-indigo-700 text-white font-semibold text-xs rounded-xl border border-white/20 transition"
+              >
+                Apply for Leave
+              </button>
+            </div>
+          </div>
+
+          {!(summary.todayMarkedByRole === 'hr' && summary.todayStatus === 'absent') && (
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-1">
+              <div>
+                <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
+                  Entry Time
+                </label>
+                <input
+                  type="time"
+                  required
+                  value={entryTime}
+                  onChange={(e) => setEntryTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
+                  Exit Time (fill when leaving)
+                </label>
+                <input
+                  type="time"
+                  value={exitTime}
+                  onChange={(e) => setExitTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
                 disabled={marking}
                 className="px-4 py-2.5 bg-white text-indigo-700 font-semibold text-sm rounded-xl hover:bg-indigo-50 transition shadow-sm disabled:opacity-60"
               >
-                {marking ? 'Marking...' : 'Mark Present Now'}
+                {marking
+                  ? 'Saving...'
+                  : summary.todayEntryTime
+                  ? 'Update / Log Exit'
+                  : 'Submit Entry'}
               </button>
-            )}
-            <button
-              onClick={() => onNavigate('leaves')}
-              className="px-4 py-2.5 bg-indigo-700/60 hover:bg-indigo-700 text-white font-semibold text-sm rounded-xl border border-white/20 transition"
-            >
-              Apply for Leave
-            </button>
-          </div>
-        </div>
+            </div>
+          )}
+        </form>
       )}
 
       {feedback && (
@@ -176,67 +444,145 @@ export default function DashboardView({ user, onNavigate }) {
       )}
 
       {/* KPI Cards */}
-      {isTeacher ? (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <StatCard
-            title="Total Students"
-            value={summary.totalStudents}
-            subtitle={`${summary.unmarkedToday} unmarked today`}
-            icon={Users}
-            accent="indigo"
-          />
-          <StatCard
-            title="Present Today"
-            value={summary.presentToday}
-            subtitle={`${summary.absentToday} absent today`}
-            icon={CheckCircle2}
-            accent="emerald"
-          />
-          <StatCard
-            title="Overall Rate"
-            value={`${summary.overallRate}%`}
-            subtitle="All recorded sessions"
-            icon={TrendingUp}
-            accent="indigo"
-          />
-          <StatCard
-            title="Pending Leaves"
-            value={summary.pendingLeaves}
-            subtitle="Awaiting confirmation"
-            icon={Clock}
-            accent="amber"
-          />
+      {isHR ? (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard
+              title="Total Employees"
+              value={summary.totalEmployees}
+              subtitle={`${summary.unmarkedToday} unmarked today`}
+              icon={Users}
+              accent="indigo"
+            />
+            <StatCard
+              title="Present Today"
+              value={summary.presentToday}
+              subtitle={`${summary.totalEmployees > 0 ? Math.round((summary.presentToday / summary.totalEmployees) * 100) : 0}% today · ${summary.halfDayToday} half day`}
+              icon={CheckCircle2}
+              accent="emerald"
+            />
+            <StatCard
+              title="Overall Rate (Historical)"
+              value={`${summary.overallRate}%`}
+              subtitle="Historical avg across all records"
+              icon={TrendingUp}
+              accent="indigo"
+            />
+            <StatCard
+              title="HR Alerts"
+              value={summary.unreadNotifications ?? 0}
+              subtitle="Unread notifications"
+              icon={Bell}
+              accent={(summary.unreadNotifications ?? 0) > 0 ? 'rose' : 'amber'}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard
+              title="Absent Today"
+              value={summary.absentToday}
+              subtitle="Employees absent"
+              icon={UserX}
+              accent="rose"
+            />
+            <StatCard
+              title="Late Arrivals"
+              value={summary.lateArrivalsToday ?? 0}
+              subtitle="Late check-ins today"
+              icon={Clock}
+              accent="amber"
+            />
+            <StatCard
+              title="On Leave"
+              value={summary.onLeaveToday ?? 0}
+              subtitle="Employees on leave today"
+              icon={CalendarCheck}
+              accent="emerald"
+            />
+            <StatCard
+              title="Pending Approvals"
+              value={summary.pendingLeaves}
+              subtitle="Awaiting HR action"
+              icon={ClipboardList}
+              accent="indigo"
+            />
+          </div>
         </div>
       ) : (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <StatCard
             title="Attendance Rate"
             value={`${summary.attendanceRate}%`}
-            subtitle={`${summary.totalDays} total sessions`}
+            subtitle={`${summary.totalDays} total workdays`}
             icon={TrendingUp}
             accent="indigo"
           />
           <StatCard
             title="Days Present"
             value={summary.presentDays}
-            subtitle="Confirmed sessions"
+            subtitle={`${summary.halfDayDays} half days · ${summary.absentDays} absent`}
             icon={CheckCircle2}
             accent="emerald"
           />
           <StatCard
-            title="Days Absent"
-            value={summary.absentDays}
-            subtitle="Recorded absences"
-            icon={XCircle}
-            accent="rose"
+            title="Monthly Late Used"
+            value={`${monthlyLateSummary?.used ?? 0} / ${monthlyLateSummary?.limit ?? 30}m`}
+            subtitle={
+              monthlyLateSummary?.exceeded > 0
+                ? `${monthlyLateSummary.exceeded}m over monthly limit!`
+                : `${monthlyLateSummary?.remaining ?? 30}m remaining this month`
+            }
+            icon={Clock}
+            accent={monthlyLateSummary?.exceeded > 0 ? 'rose' : 'amber'}
           />
           <StatCard
             title="Leave Requests"
             value={summary.pendingLeaves}
             subtitle={`${summary.approvedLeaves} approved`}
             icon={CalendarCheck}
-            accent="amber"
+            accent="indigo"
           />
+        </div>
+      )}
+
+      {/* Employee Approved Leaves Summary (visible immediately on login) */}
+      {!isHR && approvedLeavesList.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <CalendarCheck className="w-4 h-4 text-indigo-600" />
+              <h3 className="text-sm font-bold text-slate-900">
+                My Approved Leaves ({approvedLeavesList.length})
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('attendance')}
+              className="text-xs font-semibold text-indigo-600 hover:underline"
+            >
+              View on Calendar
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {approvedLeavesList.slice(0, 6).map((lv) => (
+              <div
+                key={lv.id}
+                className="p-3 rounded-xl bg-indigo-50/60 border border-indigo-100 text-xs space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold text-indigo-900">
+                    {lv.start_date} → {lv.end_date}
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[10px] font-bold">
+                    Approved
+                  </span>
+                </div>
+                <p className="text-slate-600 truncate" title={lv.reason}>
+                  {lv.reason}
+                </p>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -247,10 +593,10 @@ export default function DashboardView({ user, onNavigate }) {
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-sm font-bold text-slate-900">
-                {isTeacher ? 'Daily Attendance Trend' : 'My Attendance Trend'}
+                {isHR ? 'Daily Attendance Trend' : 'My Attendance Trend'}
               </h3>
               <p className="text-xs text-slate-500">
-                {isTeacher ? 'Present vs Absent counts over time' : 'Present (1) vs Absent (0) per day'}
+                {isHR ? 'Present, Half Day & Absent counts' : 'Present, Half Day & Absent per day'}
               </p>
             </div>
           </div>
@@ -288,6 +634,14 @@ export default function DashboardView({ user, onNavigate }) {
                 />
                 <Area
                   type="monotone"
+                  dataKey="halfDay"
+                  name="Half Day"
+                  stroke="#f59e0b"
+                  strokeWidth={2}
+                  fillOpacity={0}
+                />
+                <Area
+                  type="monotone"
                   dataKey="absent"
                   name="Absent"
                   stroke="#f43f5e"
@@ -302,7 +656,7 @@ export default function DashboardView({ user, onNavigate }) {
         {/* Donut Breakdown */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col">
           <h3 className="text-sm font-bold text-slate-900">Overall Distribution</h3>
-          <p className="text-xs text-slate-500 mb-2">Total Present vs Absent ratio</p>
+          <p className="text-xs text-slate-500 mb-2">Present, Half Day &amp; Absent ratio</p>
           <div className="h-56 w-full flex-1">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
@@ -334,16 +688,107 @@ export default function DashboardView({ user, onNavigate }) {
         </div>
       </div>
 
-      {/* Teacher Student-Wise Bar Chart */}
-      {isTeacher && studentRates.length > 0 && (
+      {/* HR Additional Charts (Step 3: Department-wise, Punctuality, Leave Analytics) */}
+      {isHR && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
+          {/* Department-wise Attendance Chart */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+            <div className="mb-3">
+              <h3 className="text-sm font-bold text-slate-900">Department-wise Attendance</h3>
+              <p className="text-xs text-slate-500">Present vs Absent across departments</p>
+            </div>
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={stats.operations?.departmentStats || []}
+                  margin={{ top: 5, right: 10, left: -20, bottom: 0 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="department" tick={{ fontSize: 11, fill: '#64748b' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748b' }} />
+                  <Tooltip
+                    contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                  <Bar dataKey="present" name="Present" fill="#10b981" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="halfDay" name="Half Day" fill="#f59e0b" radius={[6, 6, 0, 0]} />
+                  <Bar dataKey="absent" name="Absent" fill="#f43f5e" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Punctuality Analytics Chart */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+            <div className="mb-3">
+              <h3 className="text-sm font-bold text-slate-900">Punctuality Analytics</h3>
+              <p className="text-xs text-slate-500">On-time, Late arrivals &amp; Early exits</p>
+            </div>
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={punctualityAnalytics}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={45}
+                    outerRadius={72}
+                    paddingAngle={4}
+                  >
+                    {punctualityAnalytics.map((entry, idx) => (
+                      <Cell key={entry.name} fill={PUNCTUALITY_COLORS[idx % PUNCTUALITY_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                  />
+                  <Legend wrapperStyle={{ fontSize: '11px' }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+
+          {/* Leave Analytics Chart */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
+            <div className="mb-3">
+              <h3 className="text-sm font-bold text-slate-900">Leave Analytics</h3>
+              <p className="text-xs text-slate-500">Casual, Sick, Earned &amp; Pending breakdown</p>
+            </div>
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={leaveAnalytics} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <XAxis dataKey="name" tick={{ fontSize: 10, fill: '#64748b' }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748b' }} />
+                  <Tooltip
+                    contentStyle={{ borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '12px' }}
+                  />
+                  <Bar dataKey="value" name="Requests" radius={[6, 6, 0, 0]}>
+                    {leaveAnalytics.map((entry, idx) => (
+                      <Cell key={entry.name} fill={LEAVE_COLORS[idx % LEAVE_COLORS.length]} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* HR Employee-Wise Bar Chart */}
+      {isHR && employeeRates.length > 0 && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
           <div className="mb-4">
-            <h3 className="text-sm font-bold text-slate-900">Student Attendance Rate (%)</h3>
-            <p className="text-xs text-slate-500">Individual attendance percentage across all sessions</p>
+            <h3 className="text-sm font-bold text-slate-900">Employee Attendance Rate (%)</h3>
+            <p className="text-xs text-slate-500">
+              Individual attendance percentage across all recorded workdays
+            </p>
           </div>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={studentRates} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
+              <BarChart data={employeeRates} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                 <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748b' }} />
                 <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748b' }} />
@@ -360,6 +805,16 @@ export default function DashboardView({ user, onNavigate }) {
             </ResponsiveContainer>
           </div>
         </div>
+      )}
+
+      {/* HR Operational Sections (Step 2) */}
+      {isHR && (
+        <HROperationsSections
+          operations={stats.operations}
+          currentMonth={stats.currentMonth}
+          onNavigate={onNavigate}
+          onRefresh={loadStats}
+        />
       )}
     </div>
   );

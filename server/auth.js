@@ -83,7 +83,7 @@ export function requireAuth(pool) {
         return res.status(401).json({ error: 'Invalid or expired token' });
       }
       const [rows] = await pool.execute(
-        'SELECT id, name, email, role, roll_number, department FROM users WHERE id = ?',
+        'SELECT id, name, email, role, employee_code, department, designation, phone FROM users WHERE id = ?',
         [decoded.sub]
       );
       const user = rows[0];
@@ -98,9 +98,9 @@ export function requireAuth(pool) {
   };
 }
 
-export function requireTeacher(req, res, next) {
-  if (!req.user || req.user.role !== 'teacher') {
-    return res.status(403).json({ error: 'Teacher access required for this action' });
+export function requireHR(req, res, next) {
+  if (!req.user || req.user.role !== 'hr') {
+    return res.status(403).json({ error: 'HR access required for this action' });
   }
   next();
 }

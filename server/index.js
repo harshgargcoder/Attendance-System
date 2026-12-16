@@ -9,12 +9,61 @@ import {
   hashPassword,
   verifyPassword,
   signToken,
+  verifyToken,
   requireAuth,
-  requireTeacher,
+  requireHR,
 } from './auth.js';
+
+const sseClients = new Set();
+function broadcastToHR(eventPayload) {
+  const dataStr = `data: ${JSON.stringify(eventPayload)}\n\n`;
+  for (const clientRes of sseClients) {
+    try {
+      clientRes.write(dataStr);
+    } catch {
+      sseClients.delete(clientRes);
+    }
+  }
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 4000);
+const SHIFT_START_TIME = process.env.SHIFT_START_TIME || '09:00';
+const SHIFT_END_TIME = process.env.SHIFT_END_TIME || '17:30';
+const MONTHLY_LATE_LIMIT_MINUTES = 30;
+const HALF_DAY_MAX_MINUTES = 240; // 4 hours
+
+function parseTimeToMinutes(hhmm) {
+  if (!hhmm || typeof hhmm !== 'string') return null;
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm.trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function formatDuration(totalMinutes) {
+  if (totalMinutes == null) return '';
+  const hrs = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return `${hrs}h ${mins}m`;
+}
+
+async function getMonthlyLateSummary(pool, employeeId, dateStr) {
+  const month = String(dateStr).slice(0, 7);
+  const [[row]] = await pool.execute(
+    `SELECT COALESCE(SUM(late_minutes), 0) AS used
+     FROM attendance
+     WHERE employee_id = ? AND DATE_FORMAT(date, '%Y-%m') = ?`,
+    [employeeId, month]
+  );
+  const used = Number(row?.used || 0);
+  return {
+    month,
+    used,
+    limit: MONTHLY_LATE_LIMIT_MINUTES,
+    remaining: Math.max(MONTHLY_LATE_LIMIT_MINUTES - used, 0),
+    exceeded: Math.max(used - MONTHLY_LATE_LIMIT_MINUTES, 0),
+  };
+}
 
 const pool = await initDatabase();
 const app = express();
@@ -35,18 +84,19 @@ app.get('/api/health', async (_req, res) => {
 // -------------------- Auth --------------------
 app.post('/api/auth/login', async (req, res) => {
   try {
-    const { email, password } = req.body || {};
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Email and password are required' });
+    const { identifier, email, employeeCode, password } = req.body || {};
+    const loginId = String(identifier || employeeCode || email || '').trim();
+    if (!loginId || !password) {
+      return res.status(400).json({ error: 'Employee code/email and password are required' });
     }
     const [rows] = await pool.execute(
-      'SELECT id, name, email, password_hash, role, roll_number, department FROM users WHERE LOWER(email) = LOWER(?)',
-      [String(email).trim()]
+      'SELECT id, name, email, password_hash, role, employee_code, department, designation, phone FROM users WHERE LOWER(email) = LOWER(?) OR LOWER(employee_code) = LOWER(?)',
+      [loginId, loginId]
     );
     const user = rows[0];
 
     if (!user || !verifyPassword(String(password), user.password_hash)) {
-      return res.status(401).json({ error: 'Invalid email or password' });
+      return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     const token = signToken(user);
@@ -59,12 +109,19 @@ app.post('/api/auth/login', async (req, res) => {
 
 app.post('/api/auth/register', async (req, res) => {
   try {
-    const { name, email, password, role = 'student', rollNumber = null, department = 'Computer Science' } = req.body || {};
+    const {
+      name,
+      email,
+      password,
+      role = 'employee',
+      employeeCode = null,
+      department = 'Engineering',
+    } = req.body || {};
     if (!name || !email || !password) {
       return res.status(400).json({ error: 'Name, email, and password are required' });
     }
-    if (!['student', 'teacher'].includes(role)) {
-      return res.status(400).json({ error: 'Role must be student or teacher' });
+    if (!['employee', 'hr'].includes(role)) {
+      return res.status(400).json({ error: 'Role must be employee or hr' });
     }
     if (String(password).length < 6) {
       return res.status(400).json({ error: 'Password must be at least 6 characters' });
@@ -77,20 +134,29 @@ app.post('/api/auth/register', async (req, res) => {
       return res.status(409).json({ error: 'An account with this email already exists' });
     }
 
+    const generatedCode =
+      role === 'employee'
+        ? employeeCode
+          ? String(employeeCode).trim()
+          : `YY-${Math.floor(106 + Math.random() * 890)}`
+        : employeeCode
+        ? String(employeeCode).trim()
+        : `HR-${Math.floor(10 + Math.random() * 90)}`;
+
     const [info] = await pool.execute(
-      'INSERT INTO users (name, email, password_hash, role, roll_number, department) VALUES (?, ?, ?, ?, ?, ?)',
+      'INSERT INTO users (name, email, password_hash, role, employee_code, department) VALUES (?, ?, ?, ?, ?, ?)',
       [
         String(name).trim(),
         String(email).trim().toLowerCase(),
         hashPassword(String(password)),
         role,
-        role === 'student' ? (rollNumber ? String(rollNumber).trim() : `CS-${Math.floor(200 + Math.random() * 800)}`) : null,
-        String(department).trim() || 'Computer Science',
+        generatedCode,
+        String(department).trim() || (role === 'hr' ? 'Human Resources' : 'Engineering'),
       ]
     );
 
     const [users] = await pool.execute(
-      'SELECT id, name, email, role, roll_number, department FROM users WHERE id = ?',
+      'SELECT id, name, email, role, employee_code, department FROM users WHERE id = ?',
       [info.insertId]
     );
     const user = users[0];
@@ -106,41 +172,504 @@ app.get('/api/auth/me', requireAuth(pool), (req, res) => {
   res.json({ user: req.user });
 });
 
-// -------------------- Students (Teacher only) --------------------
-app.get('/api/students', requireAuth(pool), requireTeacher, async (req, res) => {
+app.patch('/api/auth/profile', requireAuth(pool), async (req, res) => {
+  try {
+    const { name, email, department, employeeCode, phone, designation, newPassword } = req.body || {};
+    const nextName = name !== undefined ? String(name).trim() : req.user.name;
+    const nextEmail = email !== undefined ? String(email).trim().toLowerCase() : req.user.email;
+    const nextDept = department !== undefined ? String(department).trim() : req.user.department;
+    const nextPhone = phone !== undefined ? String(phone).trim() : req.user.phone || '';
+    const nextDesig =
+      designation !== undefined ? String(designation).trim() : req.user.designation || '';
+    const nextCode =
+      req.user.role === 'hr' && employeeCode !== undefined
+        ? String(employeeCode).trim()
+        : req.user.employee_code;
+
+    if (!nextName || !nextEmail) {
+      return res.status(400).json({ error: 'Name and email are required' });
+    }
+    if (newPassword && String(newPassword).length < 6) {
+      return res.status(400).json({ error: 'New password must be at least 6 characters' });
+    }
+
+    const [dupEmail] = await pool.execute(
+      'SELECT id FROM users WHERE LOWER(email) = LOWER(?) AND id != ?',
+      [nextEmail, req.user.id]
+    );
+    if (dupEmail.length > 0) {
+      return res.status(409).json({ error: 'Email is already in use by another account' });
+    }
+
+    if (nextCode) {
+      const [dupCode] = await pool.execute(
+        'SELECT id FROM users WHERE LOWER(employee_code) = LOWER(?) AND id != ?',
+        [nextCode, req.user.id]
+      );
+      if (dupCode.length > 0) {
+        return res.status(409).json({ error: 'Code is already in use by another account' });
+      }
+    }
+
+    if (newPassword) {
+      await pool.execute(
+        'UPDATE users SET name = ?, email = ?, department = ?, employee_code = ?, phone = ?, designation = ?, password_hash = ? WHERE id = ?',
+        [
+          nextName,
+          nextEmail,
+          nextDept,
+          nextCode || null,
+          nextPhone,
+          nextDesig,
+          hashPassword(String(newPassword)),
+          req.user.id,
+        ]
+      );
+    } else {
+      await pool.execute(
+        'UPDATE users SET name = ?, email = ?, department = ?, employee_code = ?, phone = ?, designation = ? WHERE id = ?',
+        [nextName, nextEmail, nextDept, nextCode || null, nextPhone, nextDesig, req.user.id]
+      );
+    }
+
+    const [rows] = await pool.execute(
+      'SELECT id, name, email, role, employee_code, department, designation, phone FROM users WHERE id = ?',
+      [req.user.id]
+    );
+    res.json({ user: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// -------------------- Employees (HR only) --------------------
+app.post('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    const {
+      name,
+      email,
+      employeeCode,
+      department = 'Engineering',
+      designation = '',
+      phone = '',
+      password = 'admin123',
+    } = req.body || {};
+
+    if (!name || !email || !employeeCode) {
+      return res.status(400).json({ error: 'Name, email, and employee code are required' });
+    }
+    if (String(password).length < 6) {
+      return res.status(400).json({ error: 'Password must be at least 6 characters' });
+    }
+
+    const cleanEmail = String(email).trim().toLowerCase();
+    const cleanCode = String(employeeCode).trim().toUpperCase();
+
+    const [dupEmail] = await pool.execute('SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [
+      cleanEmail,
+    ]);
+    if (dupEmail.length > 0) {
+      return res.status(409).json({ error: 'An account with this email already exists' });
+    }
+
+    const [dupCode] = await pool.execute(
+      'SELECT id FROM users WHERE LOWER(employee_code) = LOWER(?)',
+      [cleanCode]
+    );
+    if (dupCode.length > 0) {
+      return res.status(409).json({ error: `Employee code "${cleanCode}" already exists` });
+    }
+
+    const [info] = await pool.execute(
+      "INSERT INTO users (name, email, password_hash, role, employee_code, department, designation, phone) VALUES (?, ?, ?, 'employee', ?, ?, ?, ?)",
+      [
+        String(name).trim(),
+        cleanEmail,
+        hashPassword(String(password)),
+        cleanCode,
+        String(department).trim() || 'Engineering',
+        String(designation || '').trim(),
+        String(phone || '').trim(),
+      ]
+    );
+
+    const [rows] = await pool.execute(
+      'SELECT id, name, email, role, employee_code, department, designation, phone FROM users WHERE id = ?',
+      [info.insertId]
+    );
+    res.status(201).json({ employee: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/employees/bulk', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    const { employees } = req.body || {};
+    if (!Array.isArray(employees) || employees.length === 0) {
+      return res.status(400).json({ error: 'employees array is required' });
+    }
+    let created = 0;
+    let skipped = 0;
+    const defaultHash = hashPassword('admin123');
+    for (const item of employees) {
+      const name = String(item.name || '').trim();
+      const email = String(item.email || '').trim().toLowerCase();
+      const code = String(item.employeeCode || item.employee_code || '').trim().toUpperCase();
+      if (!name || !email || !code) {
+        skipped++;
+        continue;
+      }
+      const [dup] = await pool.execute(
+        'SELECT id FROM users WHERE LOWER(email) = LOWER(?) OR LOWER(employee_code) = LOWER(?)',
+        [email, code]
+      );
+      if (dup.length > 0) {
+        skipped++;
+        continue;
+      }
+      await pool.execute(
+        `INSERT INTO users (name, email, password_hash, role, employee_code, department, designation, phone, shift_name, joining_date, employment_status)
+         VALUES (?, ?, ?, 'employee', ?, ?, ?, ?, ?, ?, 'active')`,
+        [
+          name,
+          email,
+          item.password ? hashPassword(String(item.password)) : defaultHash,
+          code,
+          String(item.department || 'Engineering').trim(),
+          String(item.designation || '').trim(),
+          String(item.phone || '').trim(),
+          String(item.shiftName || 'General').trim(),
+          item.joiningDate || formatDateISO(new Date()),
+        ]
+      );
+      created++;
+    }
+    res.status(201).json({ created, skipped });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/employees/:id', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    const empId = Number(req.params.id);
+    const {
+      name,
+      email,
+      department,
+      designation,
+      phone,
+      joiningDate,
+      employmentStatus,
+      shiftName,
+    } = req.body || {};
+
+    const [existingRows] = await pool.execute(
+      "SELECT * FROM users WHERE id = ? AND role = 'employee'",
+      [empId]
+    );
+    const existing = existingRows[0];
+    if (!existing) {
+      return res.status(404).json({ error: 'Employee not found' });
+    }
+
+    const nextStatus =
+      employmentStatus && ['active', 'resigned', 'inactive'].includes(employmentStatus)
+        ? employmentStatus
+        : existing.employment_status || 'active';
+
+    await pool.execute(
+      `UPDATE users
+       SET name = ?, email = ?, department = ?, designation = ?, phone = ?, joining_date = ?, employment_status = ?, shift_name = ?
+       WHERE id = ?`,
+      [
+        name !== undefined ? String(name).trim() : existing.name,
+        email !== undefined ? String(email).trim().toLowerCase() : existing.email,
+        department !== undefined ? String(department).trim() : existing.department,
+        designation !== undefined ? String(designation).trim() : existing.designation,
+        phone !== undefined ? String(phone).trim() : existing.phone,
+        joiningDate !== undefined ? joiningDate || null : existing.joining_date,
+        nextStatus,
+        shiftName !== undefined ? String(shiftName).trim() : existing.shift_name,
+        empId,
+      ]
+    );
+    const [rows] = await pool.execute(
+      'SELECT id, name, email, role, employee_code, department, designation, phone, joining_date, employment_status, shift_name FROM users WHERE id = ?',
+      [empId]
+    );
+    res.json({ employee: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+app.get('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
   try {
     const date = req.query.date ? String(req.query.date) : formatDateISO(new Date());
-    const [students] = await pool.execute(
+    const month = date.slice(0, 7);
+
+    const [employees] = await pool.execute(
       `SELECT
         u.id,
         u.name,
         u.email,
-        u.roll_number,
+        u.employee_code,
         u.department,
+        u.designation,
+        u.phone,
+        COALESCE(u.employment_status, 'active') AS employment_status,
+        u.joining_date,
+        COALESCE(u.shift_name, 'General (09:00 - 17:30)') AS shift_name,
+        EXISTS(
+          SELECT 1 FROM leave_requests l
+          WHERE l.employee_id = u.id AND l.status = 'approved' AND l.start_date <= ? AND l.end_date >= ?
+        ) AS on_leave_today,
         a.status AS today_status,
+        a.entry_time AS today_entry_time,
+        a.exit_time AS today_exit_time,
+        a.lunch_out AS today_lunch_out,
+        a.lunch_in AS today_lunch_in,
+        a.tea_out AS today_tea_out,
+        a.tea_in AS today_tea_in,
+        a.gate_pass_out AS today_gate_pass_out,
+        a.gate_pass_in AS today_gate_pass_in,
+        a.gate_pass_reason AS today_gate_pass_reason,
+        a.gate_pass_approved_by AS today_gate_pass_approved_by,
+        a.late_minutes AS today_late_minutes,
+        a.worked_minutes AS today_worked_minutes,
         a.marked_by_role AS today_marked_by_role,
         a.note AS today_note,
-        (SELECT COUNT(*) FROM attendance WHERE student_id = u.id AND status = 'present') AS present_count,
-        (SELECT COUNT(*) FROM attendance WHERE student_id = u.id) AS total_count
+        (SELECT COUNT(*) FROM attendance WHERE employee_id = u.id AND status = 'present') AS present_count,
+        (SELECT COUNT(*) FROM attendance WHERE employee_id = u.id AND status = 'half_day') AS half_day_count,
+        (SELECT COUNT(*) FROM attendance WHERE employee_id = u.id) AS total_count,
+        (SELECT COALESCE(SUM(late_minutes), 0) FROM attendance WHERE employee_id = u.id AND DATE_FORMAT(date, '%Y-%m') = ?) AS monthly_late_minutes
       FROM users u
-      LEFT JOIN attendance a ON a.student_id = u.id AND a.date = ?
-      WHERE u.role = 'student'
-      ORDER BY u.roll_number ASC, u.name ASC`,
-      [date]
+      LEFT JOIN attendance a ON a.employee_id = u.id AND a.date = ?
+      WHERE u.role = 'employee'
+      ORDER BY u.employee_code ASC, u.name ASC`,
+      [date, date, month, date]
     );
 
     res.json({
       date,
-      students: students.map((s) => ({
-        ...s,
-        present_count: Number(s.present_count || 0),
-        total_count: Number(s.total_count || 0),
-        attendance_rate:
-          Number(s.total_count) > 0
-            ? Math.round((Number(s.present_count) / Number(s.total_count)) * 100)
-            : 0,
-      })),
+      month,
+      monthlyLateLimit: MONTHLY_LATE_LIMIT_MINUTES,
+      employees: employees.map((e) => {
+        const present = Number(e.present_count || 0);
+        const halfDay = Number(e.half_day_count || 0);
+        const total = Number(e.total_count || 0);
+        const monthlyLate = Number(e.monthly_late_minutes || 0);
+        return {
+          ...e,
+          on_leave_today: Boolean(e.on_leave_today),
+          present_count: present,
+          half_day_count: halfDay,
+          total_count: total,
+          today_late_minutes: Number(e.today_late_minutes || 0),
+          today_worked_minutes: e.today_worked_minutes != null ? Number(e.today_worked_minutes) : null,
+          monthly_late_minutes: monthlyLate,
+          monthly_late_remaining: Math.max(MONTHLY_LATE_LIMIT_MINUTES - monthlyLate, 0),
+          attendance_rate:
+            total > 0 ? Math.round(((present + halfDay * 0.5) / total) * 100) : 0,
+        };
+      }),
     });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/employees/:id/details', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    const idOrCode = String(req.params.id || '').trim();
+    const month = req.query.month
+      ? String(req.query.month)
+      : formatDateISO(new Date()).slice(0, 7);
+
+    const isNumeric = /^\d+$/.test(idOrCode);
+    const [empRows] = await pool.execute(
+      isNumeric
+        ? "SELECT id, name, email, employee_code, department, designation, phone, created_at FROM users WHERE id = ? AND role = 'employee'"
+        : "SELECT id, name, email, employee_code, department, designation, phone, created_at FROM users WHERE LOWER(employee_code) = LOWER(?) AND role = 'employee'",
+      [idOrCode]
+    );
+    const employee = empRows[0];
+    if (!employee) {
+      return res.status(404).json({ error: 'Employee not found' });
+    }
+
+    const [[overall]] = await pool.execute(
+      `SELECT
+        SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) AS present_days,
+        SUM(CASE WHEN status = 'half_day' THEN 1 ELSE 0 END) AS half_day_days,
+        SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS absent_days,
+        COUNT(*) AS total_days
+       FROM attendance WHERE employee_id = ?`,
+      [employee.id]
+    );
+
+    const [[monthlyStats]] = await pool.execute(
+      `SELECT
+        SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) AS present_days,
+        SUM(CASE WHEN status = 'half_day' THEN 1 ELSE 0 END) AS half_day_days,
+        SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS absent_days,
+        COALESCE(SUM(late_minutes), 0) AS late_used,
+        AVG(worked_minutes) AS avg_worked_minutes
+       FROM attendance
+       WHERE employee_id = ? AND DATE_FORMAT(date, '%Y-%m') = ?`,
+      [employee.id, month]
+    );
+
+    const [attendanceRecords] = await pool.execute(
+      `SELECT a.*, m.name AS marked_by_name
+       FROM attendance a
+       JOIN users m ON m.id = a.marked_by
+       WHERE a.employee_id = ? AND DATE_FORMAT(a.date, '%Y-%m') = ?
+       ORDER BY a.date DESC`,
+      [employee.id, month]
+    );
+
+    const [leaveRequests] = await pool.execute(
+      `SELECT l.*, r.name AS reviewed_by_name
+       FROM leave_requests l
+       LEFT JOIN users r ON r.id = l.reviewed_by
+       WHERE l.employee_id = ?
+       ORDER BY l.created_at DESC
+       LIMIT 30`,
+      [employee.id]
+    );
+
+    const [notifications] = await pool.execute(
+      `SELECT id, type, title, message, late_minutes, monthly_late_total, is_read, created_at
+       FROM notifications
+       WHERE employee_id = ?
+       ORDER BY created_at DESC
+       LIMIT 20`,
+      [employee.id]
+    );
+
+    const [adjustments] = await pool.execute(
+      `SELECT a.*, h.name AS adjusted_by_name
+       FROM employee_adjustments a
+       JOIN users h ON h.id = a.adjusted_by
+       WHERE a.employee_id = ?
+       ORDER BY a.created_at DESC`,
+      [employee.id]
+    );
+
+    const [[adjSums]] = await pool.execute(
+      `SELECT
+        COALESCE(SUM(full_day_delta), 0) AS full_day_adj,
+        COALESCE(SUM(half_day_delta), 0) AS half_day_adj,
+        COALESCE(SUM(absent_delta), 0) AS absent_adj
+       FROM employee_adjustments
+       WHERE employee_id = ?`,
+      [employee.id]
+    );
+
+    const presentDays = Number(overall.present_days || 0);
+    const halfDayDays = Number(overall.half_day_days || 0);
+    const absentDays = Number(overall.absent_days || 0);
+    const totalDays = Number(overall.total_days || 0);
+    const fullDayAdjustment = Number(adjSums.full_day_adj || 0);
+    const halfDayAdjustment = Number(adjSums.half_day_adj || 0);
+    const absentAdjustment = Number(adjSums.absent_adj || 0);
+    const effectivePresentDays = Math.max(presentDays + fullDayAdjustment, 0);
+    const effectiveHalfDayDays = Math.max(halfDayDays + halfDayAdjustment, 0);
+    const effectiveAbsentDays = Math.max(absentDays + absentAdjustment, 0);
+    const effectiveTotal = effectivePresentDays + effectiveHalfDayDays + effectiveAbsentDays;
+    const monthlyLateUsed = Number(monthlyStats.late_used || 0);
+
+    res.json({
+      employee,
+      month,
+      summary: {
+        totalDays,
+        presentDays,
+        halfDayDays,
+        absentDays,
+        fullDayAdjustment,
+        halfDayAdjustment,
+        absentAdjustment,
+        effectivePresentDays,
+        effectiveHalfDayDays,
+        effectiveAbsentDays,
+        attendanceRate:
+          effectiveTotal > 0
+            ? Math.round(((effectivePresentDays + effectiveHalfDayDays * 0.5) / effectiveTotal) * 100)
+            : 0,
+        monthlyPresentDays: Number(monthlyStats.present_days || 0),
+        monthlyHalfDayDays: Number(monthlyStats.half_day_days || 0),
+        monthlyAbsentDays: Number(monthlyStats.absent_days || 0),
+        monthlyLateUsed,
+        monthlyLateLimit: MONTHLY_LATE_LIMIT_MINUTES,
+        monthlyLateRemaining: Math.max(MONTHLY_LATE_LIMIT_MINUTES - monthlyLateUsed, 0),
+        monthlyLateExceeded: Math.max(monthlyLateUsed - MONTHLY_LATE_LIMIT_MINUTES, 0),
+        avgWorkedMinutes:
+          monthlyStats.avg_worked_minutes != null
+            ? Math.round(Number(monthlyStats.avg_worked_minutes))
+            : null,
+      },
+      attendanceRecords,
+      leaveRequests,
+      notifications,
+      adjustments,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/employees/:id/adjustments', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    const idOrCode = String(req.params.id || '').trim();
+    const {
+      fullDayDelta = 0,
+      halfDayDelta = 0,
+      absentDelta = 0,
+      reason = '',
+    } = req.body || {};
+
+    if (!String(reason).trim()) {
+      return res.status(400).json({ error: 'A valid reason is required for profile adjustment' });
+    }
+    const fDelta = Number(fullDayDelta || 0);
+    const hDelta = Number(halfDayDelta || 0);
+    const aDelta = Number(absentDelta || 0);
+    if (!Number.isInteger(fDelta) || !Number.isInteger(hDelta) || !Number.isInteger(aDelta)) {
+      return res.status(400).json({ error: 'Adjustment counts must be whole numbers' });
+    }
+    if (fDelta === 0 && hDelta === 0 && aDelta === 0) {
+      return res.status(400).json({ error: 'At least one adjustment value must be non-zero' });
+    }
+
+    const isNumeric = /^\d+$/.test(idOrCode);
+    const [empRows] = await pool.execute(
+      isNumeric
+        ? "SELECT id FROM users WHERE id = ? AND role = 'employee'"
+        : "SELECT id FROM users WHERE LOWER(employee_code) = LOWER(?) AND role = 'employee'",
+      [idOrCode]
+    );
+    const employee = empRows[0];
+    if (!employee) {
+      return res.status(404).json({ error: 'Employee not found' });
+    }
+
+    const [info] = await pool.execute(
+      `INSERT INTO employee_adjustments (employee_id, full_day_delta, half_day_delta, absent_delta, reason, adjusted_by)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [employee.id, fDelta, hDelta, aDelta, String(reason).trim(), req.user.id]
+    );
+
+    const [rows] = await pool.execute(
+      `SELECT a.*, h.name AS adjusted_by_name
+       FROM employee_adjustments a
+       JOIN users h ON h.id = a.adjusted_by
+       WHERE a.id = ?`,
+      [info.insertId]
+    );
+    res.status(201).json({ adjustment: rows[0] });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -150,37 +679,52 @@ app.get('/api/students', requireAuth(pool), requireTeacher, async (req, res) => 
 app.get('/api/attendance', requireAuth(pool), async (req, res) => {
   try {
     const date = req.query.date ? String(req.query.date) : null;
-    const studentIdParam = req.query.studentId ? Number(req.query.studentId) : null;
+    const employeeIdParam = req.query.employeeId ? Number(req.query.employeeId) : null;
 
-    if (req.user.role === 'student') {
+    if (req.user.role === 'employee') {
       const [rows] = date
         ? await pool.execute(
-            `SELECT a.*, u.name AS student_name, u.roll_number, m.name AS marked_by_name
+            `SELECT a.*, u.name AS employee_name, u.employee_code, m.name AS marked_by_name
              FROM attendance a
-             JOIN users u ON u.id = a.student_id
+             JOIN users u ON u.id = a.employee_id
              JOIN users m ON m.id = a.marked_by
-             WHERE a.student_id = ? AND a.date = ?
+             WHERE a.employee_id = ? AND a.date = ?
              ORDER BY a.date DESC`,
             [req.user.id, date]
           )
         : await pool.execute(
-            `SELECT a.*, u.name AS student_name, u.roll_number, m.name AS marked_by_name
+            `SELECT a.*, u.name AS employee_name, u.employee_code, m.name AS marked_by_name
              FROM attendance a
-             JOIN users u ON u.id = a.student_id
+             JOIN users u ON u.id = a.employee_id
              JOIN users m ON m.id = a.marked_by
-             WHERE a.student_id = ?
+             WHERE a.employee_id = ?
              ORDER BY a.date DESC
-             LIMIT 60`,
+             LIMIT 365`,
             [req.user.id]
           );
 
-      return res.json({ records: rows });
+      const monthlyLateSummary = await getMonthlyLateSummary(
+        pool,
+        req.user.id,
+        date || formatDateISO(new Date())
+      );
+
+      const [approvedLeaves] = await pool.execute(
+        `SELECT l.id, l.start_date, l.end_date, l.reason, l.review_note, l.reviewed_at, r.name AS reviewed_by_name
+         FROM leave_requests l
+         LEFT JOIN users r ON r.id = l.reviewed_by
+         WHERE l.employee_id = ? AND l.status = 'approved'
+         ORDER BY l.start_date DESC`,
+        [req.user.id]
+      );
+
+      return res.json({ records: rows, monthlyLateSummary, approvedLeaves });
     }
 
     let query = `
-      SELECT a.*, u.name AS student_name, u.roll_number, m.name AS marked_by_name
+      SELECT a.*, u.name AS employee_name, u.employee_code, m.name AS marked_by_name
       FROM attendance a
-      JOIN users u ON u.id = a.student_id
+      JOIN users u ON u.id = a.employee_id
       JOIN users m ON m.id = a.marked_by
       WHERE 1=1
     `;
@@ -189,11 +733,11 @@ app.get('/api/attendance', requireAuth(pool), async (req, res) => {
       query += ' AND a.date = ?';
       params.push(date);
     }
-    if (studentIdParam) {
-      query += ' AND a.student_id = ?';
-      params.push(studentIdParam);
+    if (employeeIdParam) {
+      query += ' AND a.employee_id = ?';
+      params.push(employeeIdParam);
     }
-    query += ' ORDER BY a.date DESC, u.roll_number ASC LIMIT 200';
+    query += ' ORDER BY a.date DESC, u.employee_code ASC LIMIT 200';
 
     const [rows] = await pool.execute(query, params);
     res.json({ records: rows });
@@ -204,75 +748,349 @@ app.get('/api/attendance', requireAuth(pool), async (req, res) => {
 
 app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
   try {
-    const { studentId, date, status, note = '' } = req.body || {};
+    const {
+      employeeId,
+      date,
+      status,
+      entryTime,
+      exitTime,
+      lunchOut,
+      lunchIn,
+      teaOut,
+      teaIn,
+      gatePassOut,
+      gatePassIn,
+      gatePassReason,
+      gatePassApprovedBy,
+      note = '',
+    } = req.body || {};
     const targetDate = date ? String(date) : formatDateISO(new Date());
+    const targetEmployeeId = employeeId ? Number(employeeId) : req.user.id;
 
-    if (!['present', 'absent'].includes(status)) {
-      return res.status(400).json({ error: 'Status must be present or absent' });
-    }
-
-    const targetStudentId = studentId ? Number(studentId) : req.user.id;
-
-    if (req.user.role === 'student') {
-      if (targetStudentId !== req.user.id) {
-        return res.status(403).json({ error: 'Students can only mark their own attendance' });
+    let targetEmployee = req.user;
+    if (req.user.role === 'employee') {
+      if (targetEmployeeId !== req.user.id) {
+        return res.status(403).json({ error: 'Employees can only mark their own attendance' });
       }
-      if (status !== 'present') {
-        return res.status(403).json({ error: 'Students can only mark themselves as present' });
+      if (status && !['present', 'half_day'].includes(status)) {
+        return res.status(403).json({ error: 'Employees cannot mark themselves absent' });
       }
       const todayStr = formatDateISO(new Date());
       if (targetDate !== todayStr) {
-        return res.status(403).json({ error: 'Students can only mark present for today' });
-      }
-
-      const [existingRows] = await pool.execute(
-        'SELECT id, status, marked_by_role FROM attendance WHERE student_id = ? AND date = ?',
-        [targetStudentId, targetDate]
-      );
-      const existing = existingRows[0];
-
-      if (existing && existing.marked_by_role === 'teacher') {
-        return res.status(403).json({
-          error: `Attendance for ${targetDate} was already finalized as "${existing.status}" by a teacher`,
-        });
+        return res.status(403).json({ error: 'Employees can only mark attendance for today' });
       }
     } else {
-      const [students] = await pool.execute(
-        "SELECT id FROM users WHERE id = ? AND role = 'student'",
-        [targetStudentId]
+      const [employees] = await pool.execute(
+        "SELECT id, name, email, employee_code FROM users WHERE id = ? AND role = 'employee'",
+        [targetEmployeeId]
       );
-      if (students.length === 0) {
-        return res.status(404).json({ error: 'Student not found' });
+      if (employees.length === 0) {
+        return res.status(404).json({ error: 'Employee not found' });
+      }
+      targetEmployee = employees[0];
+    }
+
+    const [existingRows] = await pool.execute(
+      'SELECT * FROM attendance WHERE employee_id = ? AND date = ?',
+      [targetEmployeeId, targetDate]
+    );
+    const existing = existingRows[0];
+
+    if (
+      req.user.role === 'employee' &&
+      existing &&
+      existing.marked_by_role === 'hr' &&
+      existing.status === 'absent'
+    ) {
+      return res.status(403).json({
+        error: `Attendance for ${targetDate} was marked as "absent" by HR`,
+      });
+    }
+
+    let finalStatus = status || existing?.status || 'present';
+    if (!['present', 'absent', 'half_day'].includes(finalStatus)) {
+      return res.status(400).json({ error: 'Status must be present, half_day, or absent' });
+    }
+
+    const pickTime = (incoming, fallback) => {
+      if (incoming === undefined) return fallback || null;
+      const trimmed = String(incoming || '').trim();
+      return trimmed || null;
+    };
+
+    let finalEntryTime = pickTime(entryTime, existing?.entry_time);
+    let finalExitTime = pickTime(exitTime, existing?.exit_time);
+    let finalLunchOut = pickTime(lunchOut, existing?.lunch_out);
+    let finalLunchIn = pickTime(lunchIn, existing?.lunch_in);
+    let finalTeaOut = pickTime(teaOut, existing?.tea_out);
+    let finalTeaIn = pickTime(teaIn, existing?.tea_in);
+    let finalGatePassOut = pickTime(gatePassOut, existing?.gate_pass_out);
+    let finalGatePassIn = pickTime(gatePassIn, existing?.gate_pass_in);
+    let finalGatePassReason =
+      gatePassReason !== undefined
+        ? String(gatePassReason || '').trim()
+        : existing?.gate_pass_reason || '';
+    let finalGatePassApprovedBy =
+      gatePassApprovedBy !== undefined
+        ? String(gatePassApprovedBy || '').trim()
+        : existing?.gate_pass_approved_by || '';
+
+    let lateMinutes = 0;
+    let workedMinutes = null;
+    let gatePassNoReturnAbsent = false;
+
+    if (finalStatus === 'absent' && req.user.role === 'hr') {
+      finalEntryTime = null;
+      finalExitTime = null;
+      finalLunchOut = null;
+      finalLunchIn = null;
+      finalTeaOut = null;
+      finalTeaIn = null;
+      finalGatePassOut = null;
+      finalGatePassIn = null;
+      finalGatePassReason = '';
+      finalGatePassApprovedBy = '';
+      lateMinutes = 0;
+      workedMinutes = null;
+    } else {
+      const timeFields = [
+        ['Lunch Out', finalLunchOut],
+        ['Lunch In', finalLunchIn],
+        ['Tea Out', finalTeaOut],
+        ['Tea In', finalTeaIn],
+        ['Gate Pass Out', finalGatePassOut],
+        ['Gate Pass In', finalGatePassIn],
+      ];
+      for (const [label, val] of timeFields) {
+        if (val && parseTimeToMinutes(val) === null) {
+          return res.status(400).json({ error: `Invalid ${label} time format (use HH:MM)` });
+        }
+      }
+
+      if ((finalGatePassOut || finalGatePassIn) && !finalGatePassReason) {
+        return res.status(400).json({ error: 'Gate pass reason is required when logging gate pass time' });
+      }
+      if ((finalGatePassOut || finalGatePassIn) && !finalGatePassApprovedBy) {
+        return res.status(400).json({
+          error: 'Approval by personal name is required for gate pass',
+        });
+      }
+
+      if (req.user.role === 'employee' && !finalEntryTime) {
+        return res.status(400).json({ error: 'Entry time is required (e.g. 09:01)' });
+      }
+
+      if (finalEntryTime) {
+        const entryMins = parseTimeToMinutes(finalEntryTime);
+        if (entryMins === null) {
+          return res.status(400).json({ error: 'Invalid entry time format (use HH:MM)' });
+        }
+        const shiftStartMins = parseTimeToMinutes(SHIFT_START_TIME) ?? 540;
+        lateMinutes = Math.max(entryMins - shiftStartMins, 0);
+
+        if (finalExitTime) {
+          const exitMins = parseTimeToMinutes(finalExitTime);
+          if (exitMins === null) {
+            return res.status(400).json({ error: 'Invalid exit time format (use HH:MM)' });
+          }
+          if (exitMins <= entryMins) {
+            return res.status(400).json({ error: 'Exit time must be after entry time' });
+          }
+          workedMinutes = exitMins - entryMins;
+          if (workedMinutes <= HALF_DAY_MAX_MINUTES) {
+            finalStatus = 'half_day';
+          } else if (finalStatus === 'half_day' && req.user.role === 'employee') {
+            finalStatus = 'present';
+          }
+        }
+
+        // Rule: If employee works < 4 hours and leaves on Gate Pass without returning -> Absent
+        // (HR can still explicitly override status with a valid reason)
+        if (finalGatePassOut && !finalGatePassIn && !(req.user.role === 'hr' && status)) {
+          const gpOutMins = parseTimeToMinutes(finalGatePassOut);
+          const effectiveWorked =
+            workedMinutes !== null
+              ? workedMinutes
+              : gpOutMins !== null && gpOutMins >= entryMins
+              ? gpOutMins - entryMins
+              : null;
+          if (effectiveWorked !== null && effectiveWorked < HALF_DAY_MAX_MINUTES) {
+            finalStatus = 'absent';
+            gatePassNoReturnAbsent = true;
+          }
+        }
+      } else if (finalExitTime) {
+        return res.status(400).json({ error: 'Please provide entry time before exit time' });
       }
     }
 
-    await pool.execute(
-      `INSERT INTO attendance (student_id, date, status, marked_by, marked_by_role, note)
-       VALUES (?, ?, ?, ?, ?, ?)
+    const effectiveMarkerRole =
+      existing?.marked_by_role === 'hr' && req.user.role === 'employee' ? 'hr' : req.user.role;
+    const effectiveMarkerId =
+      existing?.marked_by_role === 'hr' && req.user.role === 'employee'
+        ? existing.marked_by
+        : req.user.id;
+
+    const [upsertRes] = await pool.execute(
+      `INSERT INTO attendance
+        (employee_id, date, status, entry_time, exit_time, lunch_out, lunch_in, tea_out, tea_in,
+         gate_pass_out, gate_pass_in, gate_pass_reason, gate_pass_approved_by,
+         late_minutes, worked_minutes, marked_by, marked_by_role, note)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON DUPLICATE KEY UPDATE
          status = VALUES(status),
+         entry_time = VALUES(entry_time),
+         exit_time = VALUES(exit_time),
+         lunch_out = VALUES(lunch_out),
+         lunch_in = VALUES(lunch_in),
+         tea_out = VALUES(tea_out),
+         tea_in = VALUES(tea_in),
+         gate_pass_out = VALUES(gate_pass_out),
+         gate_pass_in = VALUES(gate_pass_in),
+         gate_pass_reason = VALUES(gate_pass_reason),
+         gate_pass_approved_by = VALUES(gate_pass_approved_by),
+         late_minutes = VALUES(late_minutes),
+         worked_minutes = VALUES(worked_minutes),
          marked_by = VALUES(marked_by),
          marked_by_role = VALUES(marked_by_role),
          note = VALUES(note),
          updated_at = CURRENT_TIMESTAMP`,
-      [targetStudentId, targetDate, status, req.user.id, req.user.role, String(note || '').trim()]
+      [
+        targetEmployeeId,
+        targetDate,
+        finalStatus,
+        finalEntryTime,
+        finalExitTime,
+        finalLunchOut,
+        finalLunchIn,
+        finalTeaOut,
+        finalTeaIn,
+        finalGatePassOut,
+        finalGatePassIn,
+        finalGatePassReason,
+        finalGatePassApprovedBy,
+        lateMinutes,
+        workedMinutes,
+        effectiveMarkerId,
+        effectiveMarkerRole,
+        String(note || existing?.note || '').trim(),
+      ]
     );
 
     const [records] = await pool.execute(
-      `SELECT a.*, u.name AS student_name, u.roll_number
+      `SELECT a.*, u.name AS employee_name, u.employee_code
        FROM attendance a
-       JOIN users u ON u.id = a.student_id
-       WHERE a.student_id = ? AND a.date = ?`,
-      [targetStudentId, targetDate]
+       JOIN users u ON u.id = a.employee_id
+       WHERE a.employee_id = ? AND a.date = ?`,
+      [targetEmployeeId, targetDate]
     );
+    const savedRecord = records[0];
+    const attendanceId = savedRecord?.id || upsertRes.insertId || null;
 
-    res.json({ record: records[0] });
+    const monthlyLateSummary = await getMonthlyLateSummary(pool, targetEmployeeId, targetDate);
+
+    // Notify HR when an employee logs a late entry or exits with a half day
+    if (req.user.role === 'employee') {
+      const entryChanged = entryTime && entryTime !== existing?.entry_time;
+      const exitChanged = exitTime && exitTime !== existing?.exit_time;
+
+      if (entryChanged && lateMinutes > 0) {
+        const exceeded = monthlyLateSummary.exceeded > 0;
+        const notifType = exceeded ? 'late_limit_exceeded' : 'late_entry';
+        const title = exceeded
+          ? `Late Limit Exceeded: ${targetEmployee.name} (+${lateMinutes}m)`
+          : `Late Entry: ${targetEmployee.name} (+${lateMinutes} min)`;
+        const message = exceeded
+          ? `${targetEmployee.name} arrived at ${finalEntryTime} (${lateMinutes} min late) on ${targetDate}. Marked down ${lateMinutes} min. Monthly 30-min allowance exceeded (${monthlyLateSummary.used}/${MONTHLY_LATE_LIMIT_MINUTES} min used).`
+          : `${targetEmployee.name} arrived at ${finalEntryTime} (${lateMinutes} min late) on ${targetDate}. Marked down ${lateMinutes} min. Monthly late used: ${monthlyLateSummary.used}/${MONTHLY_LATE_LIMIT_MINUTES} min (${monthlyLateSummary.remaining} min remaining).`;
+
+        await pool.execute(
+          `INSERT INTO notifications
+            (recipient_role, employee_id, attendance_id, type, title, message, late_minutes, monthly_late_total)
+           VALUES ('hr', ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            targetEmployeeId,
+            attendanceId,
+            notifType,
+            title,
+            message,
+            lateMinutes,
+            monthlyLateSummary.used,
+          ]
+        );
+      }
+
+      if (exitChanged && finalStatus === 'half_day') {
+        const title = `Half Day Marked: ${targetEmployee.name}`;
+        const message = `${targetEmployee.name} exited at ${finalExitTime} after working ${formatDuration(workedMinutes)} (<= 4 hrs) on ${targetDate}. Attendance marked as Half Day.`;
+        await pool.execute(
+          `INSERT INTO notifications
+            (recipient_role, employee_id, attendance_id, type, title, message, late_minutes, monthly_late_total)
+           VALUES ('hr', ?, ?, 'half_day_exit', ?, ?, ?, ?)`,
+          [
+            targetEmployeeId,
+            attendanceId,
+            title,
+            message,
+            lateMinutes,
+            monthlyLateSummary.used,
+          ]
+        );
+      }
+
+      const gatePassChanged =
+        gatePassOut &&
+        (gatePassOut !== existing?.gate_pass_out || gatePassReason !== existing?.gate_pass_reason);
+      if (gatePassNoReturnAbsent) {
+        const title = `Absent Marked (Gate Pass No-Return): ${targetEmployee.name}`;
+        const message = `${targetEmployee.name} worked < 4 hrs and did not return from gate pass (${finalGatePassOut}) on ${targetDate}. Reason: "${finalGatePassReason}" · Approved by: ${finalGatePassApprovedBy}. Marked as Absent.`;
+        await pool.execute(
+          `INSERT INTO notifications
+            (recipient_role, employee_id, attendance_id, type, title, message, late_minutes, monthly_late_total)
+           VALUES ('hr', ?, ?, 'info', ?, ?, ?, ?)`,
+          [
+            targetEmployeeId,
+            attendanceId,
+            title,
+            message,
+            lateMinutes,
+            monthlyLateSummary.used,
+          ]
+        );
+      } else if (gatePassChanged) {
+        const title = `Gate Pass: ${targetEmployee.name} (${finalGatePassOut})`;
+        const message = `${targetEmployee.name} logged a gate pass at ${finalGatePassOut}${finalGatePassIn ? ` – ${finalGatePassIn}` : ''} on ${targetDate}. Reason: "${finalGatePassReason}" · Approved by: ${finalGatePassApprovedBy}.`;
+        await pool.execute(
+          `INSERT INTO notifications
+            (recipient_role, employee_id, attendance_id, type, title, message, late_minutes, monthly_late_total)
+           VALUES ('hr', ?, ?, 'info', ?, ?, ?, ?)`,
+          [
+            targetEmployeeId,
+            attendanceId,
+            title,
+            message,
+            lateMinutes,
+            monthlyLateSummary.used,
+          ]
+        );
+      }
+    }
+
+    broadcastToHR({
+      type: 'attendance_updated',
+      employeeId: targetEmployeeId,
+      employeeName: targetEmployee.name,
+      status: finalStatus,
+      date: targetDate,
+    });
+
+    res.json({ record: savedRecord, monthlyLateSummary });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.post('/api/attendance/bulk', requireAuth(pool), requireTeacher, async (req, res) => {
+app.post('/api/attendance/bulk', requireAuth(pool), requireHR, async (req, res) => {
   const { date, entries } = req.body || {};
   const targetDate = date ? String(date) : formatDateISO(new Date());
   if (!Array.isArray(entries) || entries.length === 0) {
@@ -283,19 +1101,45 @@ app.post('/api/attendance/bulk', requireAuth(pool), requireTeacher, async (req, 
   try {
     await conn.beginTransaction();
     for (const item of entries) {
-      if (!item.studentId || !['present', 'absent'].includes(item.status)) {
+      if (!item.employeeId || !['present', 'absent', 'half_day'].includes(item.status)) {
         throw new Error('Invalid entry in bulk attendance payload');
       }
+      const entryTime = item.status === 'absent' ? null : item.entryTime || null;
+      const exitTime = item.status === 'absent' ? null : item.exitTime || null;
+      const shiftStartMins = parseTimeToMinutes(SHIFT_START_TIME) ?? 540;
+      const entryMins = parseTimeToMinutes(entryTime);
+      const exitMins = parseTimeToMinutes(exitTime);
+      const lateMinutes = entryMins !== null ? Math.max(entryMins - shiftStartMins, 0) : 0;
+      const workedMinutes =
+        entryMins !== null && exitMins !== null && exitMins > entryMins
+          ? exitMins - entryMins
+          : null;
+
       await conn.execute(
-        `INSERT INTO attendance (student_id, date, status, marked_by, marked_by_role, note)
-         VALUES (?, ?, ?, ?, 'teacher', ?)
+        `INSERT INTO attendance
+          (employee_id, date, status, entry_time, exit_time, late_minutes, worked_minutes, marked_by, marked_by_role, note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'hr', ?)
          ON DUPLICATE KEY UPDATE
            status = VALUES(status),
+           entry_time = COALESCE(VALUES(entry_time), entry_time),
+           exit_time = COALESCE(VALUES(exit_time), exit_time),
+           late_minutes = COALESCE(VALUES(late_minutes), late_minutes),
+           worked_minutes = COALESCE(VALUES(worked_minutes), worked_minutes),
            marked_by = VALUES(marked_by),
-           marked_by_role = 'teacher',
+           marked_by_role = 'hr',
            note = VALUES(note),
            updated_at = CURRENT_TIMESTAMP`,
-        [Number(item.studentId), targetDate, item.status, req.user.id, String(item.note || '')]
+        [
+          Number(item.employeeId),
+          targetDate,
+          item.status,
+          entryTime,
+          exitTime,
+          lateMinutes,
+          workedMinutes,
+          req.user.id,
+          String(item.note || ''),
+        ]
       );
     }
     await conn.commit();
@@ -308,25 +1152,169 @@ app.post('/api/attendance/bulk', requireAuth(pool), requireTeacher, async (req, 
   }
 });
 
+// -------------------- Live SSE Stream (HR) --------------------
+app.get('/api/events/stream', (req, res) => {
+  const token = req.query.token ? String(req.query.token) : '';
+  const decoded = verifyToken(token);
+  if (!decoded || decoded.role !== 'hr') {
+    return res.status(401).json({ error: 'HR token required' });
+  }
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+  res.write(`data: ${JSON.stringify({ type: 'connected' })}\n\n`);
+  sseClients.add(res);
+  const keepAlive = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      clearInterval(keepAlive);
+    }
+  }, 25000);
+  req.on('close', () => {
+    clearInterval(keepAlive);
+    sseClients.delete(res);
+  });
+});
+
+// -------------------- Attendance Export (HR) --------------------
+app.get('/api/attendance/export', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    const month = req.query.month ? String(req.query.month) : formatDateISO(new Date()).slice(0, 7);
+    const department = req.query.department ? String(req.query.department).trim() : '';
+    const format = req.query.format === 'json' ? 'json' : 'csv';
+
+    let query = `
+      SELECT u.employee_code, u.name, u.department, u.designation,
+        a.date, a.status, a.entry_time, a.exit_time, a.late_minutes, a.worked_minutes,
+        a.gate_pass_out, a.gate_pass_in, a.gate_pass_reason, a.gate_pass_approved_by, a.note
+      FROM attendance a
+      JOIN users u ON u.id = a.employee_id
+      WHERE u.role = 'employee' AND DATE_FORMAT(a.date, '%Y-%m') = ?
+    `;
+    const params = [month];
+    if (department && department !== 'all') {
+      query += ' AND u.department = ?';
+      params.push(department);
+    }
+    query += ' ORDER BY a.date DESC, u.employee_code ASC';
+
+    const [rows] = await pool.execute(query, params);
+    if (format === 'json') {
+      return res.json({ month, department: department || 'All', rows });
+    }
+
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const headers = [
+      'Employee Code',
+      'Name',
+      'Department',
+      'Date',
+      'Status',
+      'Entry Time',
+      'Exit Time',
+      'Late (min)',
+      'Worked (min)',
+      'Gate Pass Out',
+      'Gate Pass In',
+      'Gate Pass Reason',
+      'Approved By',
+      'Note',
+    ];
+    const csvLines = [headers.map(esc).join(',')];
+    for (const r of rows) {
+      csvLines.push(
+        [
+          r.employee_code,
+          r.name,
+          r.department,
+          r.date,
+          r.status,
+          r.entry_time || '',
+          r.exit_time || '',
+          r.late_minutes ?? 0,
+          r.worked_minutes ?? '',
+          r.gate_pass_out || '',
+          r.gate_pass_in || '',
+          r.gate_pass_reason || '',
+          r.gate_pass_approved_by || '',
+          r.note || '',
+        ]
+          .map(esc)
+          .join(',')
+      );
+    }
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="attendance-${month}${department && department !== 'all' ? `-${department}` : ''}.csv"`
+    );
+    res.send(csvLines.join('\r\n'));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// -------------------- Notifications (HR only) --------------------
+app.get('/api/notifications', requireAuth(pool), requireHR, async (_req, res) => {
+  try {
+    const [notifications] = await pool.query(
+      `SELECT n.*, u.name AS employee_name, u.employee_code
+       FROM notifications n
+       JOIN users u ON u.id = n.employee_id
+       WHERE n.recipient_role = 'hr'
+       ORDER BY n.is_read ASC, n.created_at DESC
+       LIMIT 50`
+    );
+    const [[{ unreadCount }]] = await pool.query(
+      "SELECT COUNT(*) AS unreadCount FROM notifications WHERE recipient_role = 'hr' AND is_read = 0"
+    );
+    res.json({ notifications, unreadCount: Number(unreadCount || 0) });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/notifications/read-all', requireAuth(pool), requireHR, async (_req, res) => {
+  try {
+    await pool.query("UPDATE notifications SET is_read = 1 WHERE recipient_role = 'hr'");
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/notifications/:id/read', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    await pool.execute("UPDATE notifications SET is_read = 1 WHERE id = ? AND recipient_role = 'hr'", [
+      Number(req.params.id),
+    ]);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // -------------------- Leave Requests --------------------
 app.get('/api/leaves', requireAuth(pool), async (req, res) => {
   try {
     const statusFilter = req.query.status ? String(req.query.status) : null;
     let query = `
       SELECT l.*,
-        s.name AS student_name,
-        s.roll_number AS student_roll_number,
-        s.email AS student_email,
+        e.name AS employee_name,
+        e.employee_code AS employee_code,
+        e.email AS employee_email,
         r.name AS reviewed_by_name
       FROM leave_requests l
-      JOIN users s ON s.id = l.student_id
+      JOIN users e ON e.id = l.employee_id
       LEFT JOIN users r ON r.id = l.reviewed_by
       WHERE 1=1
     `;
     const params = [];
 
-    if (req.user.role === 'student') {
-      query += ' AND l.student_id = ?';
+    if (req.user.role === 'employee') {
+      query += ' AND l.employee_id = ?';
       params.push(req.user.id);
     }
     if (statusFilter && ['pending', 'approved', 'rejected'].includes(statusFilter)) {
@@ -344,35 +1332,37 @@ app.get('/api/leaves', requireAuth(pool), async (req, res) => {
 
 app.post('/api/leaves', requireAuth(pool), async (req, res) => {
   try {
-    const { startDate, endDate, reason } = req.body || {};
+    const { startDate, endDate, reason, leaveType = 'casual' } = req.body || {};
     if (!startDate || !endDate || !reason || !String(reason).trim()) {
       return res.status(400).json({ error: 'Start date, end date, and reason are required' });
     }
     if (String(endDate) < String(startDate)) {
       return res.status(400).json({ error: 'End date cannot be before start date' });
     }
+    const cleanType = ['casual', 'sick', 'earned'].includes(leaveType) ? leaveType : 'casual';
 
     const [info] = await pool.execute(
-      `INSERT INTO leave_requests (student_id, start_date, end_date, reason, status)
-       VALUES (?, ?, ?, ?, 'pending')`,
-      [req.user.id, String(startDate), String(endDate), String(reason).trim()]
+      `INSERT INTO leave_requests (employee_id, start_date, end_date, leave_type, reason, status)
+       VALUES (?, ?, ?, ?, ?, 'pending')`,
+      [req.user.id, String(startDate), String(endDate), cleanType, String(reason).trim()]
     );
 
     const [leaves] = await pool.execute(
-      `SELECT l.*, s.name AS student_name, s.roll_number AS student_roll_number
+      `SELECT l.*, e.name AS employee_name, e.employee_code AS employee_code
        FROM leave_requests l
-       JOIN users s ON s.id = l.student_id
+       JOIN users e ON e.id = l.employee_id
        WHERE l.id = ?`,
       [info.insertId]
     );
 
+    broadcastToHR({ type: 'leave_applied', employeeName: req.user.name });
     res.status(201).json({ leave: leaves[0] });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.patch('/api/leaves/:id/review', requireAuth(pool), requireTeacher, async (req, res) => {
+app.patch('/api/leaves/:id/review', requireAuth(pool), requireHR, async (req, res) => {
   try {
     const leaveId = Number(req.params.id);
     const { status, reviewNote = '' } = req.body || {};
@@ -393,9 +1383,9 @@ app.patch('/api/leaves/:id/review', requireAuth(pool), requireTeacher, async (re
     );
 
     const [updatedRows] = await pool.execute(
-      `SELECT l.*, s.name AS student_name, s.roll_number AS student_roll_number, r.name AS reviewed_by_name
+      `SELECT l.*, e.name AS employee_name, e.employee_code AS employee_code, r.name AS reviewed_by_name
        FROM leave_requests l
-       JOIN users s ON s.id = l.student_id
+       JOIN users e ON e.id = l.employee_id
        LEFT JOIN users r ON r.id = l.reviewed_by
        WHERE l.id = ?`,
       [leaveId]
@@ -407,10 +1397,266 @@ app.patch('/api/leaves/:id/review', requireAuth(pool), requireTeacher, async (re
   }
 });
 
+// -------------------- Shifts (HR) --------------------
+app.get('/api/shifts', requireAuth(pool), requireHR, async (_req, res) => {
+  try {
+    const [shifts] = await pool.query(
+      `SELECT s.*,
+        (SELECT COUNT(*) FROM users u WHERE u.role = 'employee' AND COALESCE(NULLIF(u.shift_name, ''), 'General') = s.name) AS assigned_count
+       FROM shifts s
+       ORDER BY s.is_default DESC, s.id ASC`
+    );
+    const [employees] = await pool.query(
+      `SELECT id, name, email, employee_code, department, designation,
+        COALESCE(NULLIF(shift_name, ''), 'General') AS shift_name
+       FROM users
+       WHERE role = 'employee'
+       ORDER BY employee_code ASC, name ASC`
+    );
+    res.json({
+      shifts: shifts.map((s) => ({
+        ...s,
+        assigned_count: Number(s.assigned_count || 0),
+        is_default: Boolean(s.is_default),
+      })),
+      employees,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/shifts', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    const {
+      name,
+      startTime,
+      endTime,
+      graceMinutes = 10,
+      lateLimitMinutes = 30,
+      halfDayHours = 4,
+      isDefault = false,
+    } = req.body || {};
+    if (!name || !startTime || !endTime) {
+      return res.status(400).json({ error: 'Shift name, start time, and end time are required' });
+    }
+    if (isDefault) {
+      await pool.query('UPDATE shifts SET is_default = 0');
+    }
+    const [info] = await pool.execute(
+      `INSERT INTO shifts (name, start_time, end_time, grace_minutes, late_limit_minutes, half_day_hours, is_default, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'active')`,
+      [
+        String(name).trim(),
+        String(startTime).trim(),
+        String(endTime).trim(),
+        Number(graceMinutes || 10),
+        Number(lateLimitMinutes || 30),
+        Number(halfDayHours || 4),
+        isDefault ? 1 : 0,
+      ]
+    );
+    const [rows] = await pool.execute('SELECT * FROM shifts WHERE id = ?', [info.insertId]);
+    res.status(201).json({ shift: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/shifts/:id', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    const shiftId = Number(req.params.id);
+    const {
+      name,
+      startTime,
+      endTime,
+      graceMinutes,
+      lateLimitMinutes,
+      halfDayHours,
+      status,
+      isDefault,
+    } = req.body || {};
+
+    const [existingRows] = await pool.execute('SELECT * FROM shifts WHERE id = ?', [shiftId]);
+    const existing = existingRows[0];
+    if (!existing) {
+      return res.status(404).json({ error: 'Shift not found' });
+    }
+
+    if (isDefault) {
+      await pool.query('UPDATE shifts SET is_default = 0');
+    }
+
+    const nextName = name !== undefined ? String(name).trim() : existing.name;
+    await pool.execute(
+      `UPDATE shifts
+       SET name = ?, start_time = ?, end_time = ?, grace_minutes = ?, late_limit_minutes = ?, half_day_hours = ?, status = ?, is_default = ?
+       WHERE id = ?`,
+      [
+        nextName,
+        startTime !== undefined ? String(startTime).trim() : existing.start_time,
+        endTime !== undefined ? String(endTime).trim() : existing.end_time,
+        graceMinutes !== undefined ? Number(graceMinutes) : existing.grace_minutes,
+        lateLimitMinutes !== undefined ? Number(lateLimitMinutes) : existing.late_limit_minutes,
+        halfDayHours !== undefined ? Number(halfDayHours) : existing.half_day_hours,
+        status && ['active', 'inactive'].includes(status) ? status : existing.status,
+        isDefault !== undefined ? (isDefault ? 1 : 0) : existing.is_default,
+        shiftId,
+      ]
+    );
+    if (nextName !== existing.name) {
+      await pool.execute('UPDATE users SET shift_name = ? WHERE shift_name = ?', [
+        nextName,
+        existing.name,
+      ]);
+    }
+    const [rows] = await pool.execute('SELECT * FROM shifts WHERE id = ?', [shiftId]);
+    res.json({ shift: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/employees/:id/shift', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    const { shiftName, employeeIds } = req.body || {};
+    if (!shiftName) {
+      return res.status(400).json({ error: 'shiftName is required' });
+    }
+    if (req.params.id === 'bulk' && Array.isArray(employeeIds) && employeeIds.length > 0) {
+      const placeholders = employeeIds.map(() => '?').join(',');
+      await pool.execute(
+        `UPDATE users SET shift_name = ? WHERE role = 'employee' AND id IN (${placeholders})`,
+        [String(shiftName).trim(), ...employeeIds.map(Number)]
+      );
+      return res.json({ updated: employeeIds.length, shiftName });
+    }
+    await pool.execute("UPDATE users SET shift_name = ? WHERE id = ? AND role = 'employee'", [
+      String(shiftName).trim(),
+      Number(req.params.id),
+    ]);
+    res.json({ ok: true, shiftName });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// -------------------- Company Settings & Policies (HR) --------------------
+const DEFAULT_SETTINGS = {
+  monthlyLateAllowance: 30,
+  gracePeriodMinutes: 10,
+  halfDayThresholdHours: 4,
+  absentRule: 'No check-in for full shift',
+  missingPunchHandling: 'Send to HR for review',
+  autoMarkAbsent: true,
+  allowWorkplaceCheckin: true,
+  allowManualAttendance: true,
+  attendanceReminder: true,
+  calculateOvertime: true,
+  enableShiftWiseRules: true,
+  casualLeaveQuota: 12,
+  sickLeaveQuota: 8,
+  earnedLeaveQuota: 15,
+  carryForwardLeaves: true,
+  requireHrApproval: true,
+  gatePassApprovalRequired: true,
+  notifyLateArrival: true,
+  notifyMissingPunch: true,
+  notifyGatePass: true,
+  companyName: 'AttendFlow',
+  workingDays: 'Mon – Sat',
+  shiftStart: '09:00',
+  shiftEnd: '17:30',
+};
+
+app.get('/api/settings', requireAuth(pool), requireHR, async (_req, res) => {
+  try {
+    const [rows] = await pool.query(
+      'SELECT settings_json, updated_at FROM company_settings WHERE id = 1'
+    );
+    const saved = rows[0]?.settings_json
+      ? typeof rows[0].settings_json === 'string'
+        ? JSON.parse(rows[0].settings_json)
+        : rows[0].settings_json
+      : {};
+    res.json({
+      settings: { ...DEFAULT_SETTINGS, ...saved },
+      updatedAt: rows[0]?.updated_at || null,
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/settings', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    const incoming = req.body?.settings || req.body || {};
+    const merged = { ...DEFAULT_SETTINGS, ...incoming };
+    await pool.execute(
+      `INSERT INTO company_settings (id, settings_json, updated_by)
+       VALUES (1, ?, ?)
+       ON DUPLICATE KEY UPDATE settings_json = VALUES(settings_json), updated_by = VALUES(updated_by)`,
+      [JSON.stringify(merged), req.user.id]
+    );
+    res.json({ settings: merged });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// -------------------- Holidays (HR) --------------------
+app.get('/api/holidays', requireAuth(pool), async (_req, res) => {
+  try {
+    const [holidays] = await pool.query('SELECT * FROM holidays ORDER BY date ASC');
+    res.json({ holidays });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/holidays', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    const {
+      title,
+      date,
+      type = 'Public Holiday',
+      applicableTo = 'All Departments',
+    } = req.body || {};
+    if (!title || !date) {
+      return res.status(400).json({ error: 'Holiday title and date are required' });
+    }
+    const [info] = await pool.execute(
+      `INSERT INTO holidays (title, date, type, applicable_to, status)
+       VALUES (?, ?, ?, ?, 'active')
+       ON DUPLICATE KEY UPDATE title = VALUES(title), type = VALUES(type), applicable_to = VALUES(applicable_to)`,
+      [
+        String(title).trim(),
+        String(date),
+        String(type).trim() || 'Public Holiday',
+        String(applicableTo).trim() || 'All Departments',
+      ]
+    );
+    const [rows] = await pool.execute('SELECT * FROM holidays WHERE date = ?', [String(date)]);
+    res.status(201).json({ holiday: rows[0] || { id: info.insertId, title, date, type } });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.delete('/api/holidays/:id', requireAuth(pool), requireHR, async (req, res) => {
+  try {
+    await pool.execute('DELETE FROM holidays WHERE id = ?', [Number(req.params.id)]);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // -------------------- Dashboard & Graph Analytics --------------------
 app.get('/api/dashboard/stats', requireAuth(pool), async (req, res) => {
   try {
     const today = formatDateISO(new Date());
+    const currentMonth = today.slice(0, 7);
     const days = Math.min(Math.max(Number(req.query.days || 14), 7), 30);
 
     const dateList = [];
@@ -425,41 +1671,65 @@ app.get('/api/dashboard/stats', requireAuth(pool), async (req, res) => {
     }
     const startDate = dateList[0].date;
 
-    if (req.user.role === 'teacher') {
-      const [[{ totalStudents }]] = await pool.query(
-        "SELECT COUNT(*) AS totalStudents FROM users WHERE role = 'student'"
+    if (req.user.role === 'hr') {
+      const [[{ totalEmployees }]] = await pool.query(
+        "SELECT COUNT(*) AS totalEmployees FROM users WHERE role = 'employee'"
       );
       const [[todayCounts]] = await pool.execute(
         `SELECT
           SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) AS present_today,
-          SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS absent_today
+          SUM(CASE WHEN status = 'half_day' THEN 1 ELSE 0 END) AS half_day_today,
+          SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS absent_today,
+          SUM(CASE WHEN late_minutes > 0 THEN 1 ELSE 0 END) AS late_arrivals_today
          FROM attendance WHERE date = ?`,
         [today]
       );
 
       const presentToday = Number(todayCounts.present_today || 0);
+      const halfDayToday = Number(todayCounts.half_day_today || 0);
       const absentToday = Number(todayCounts.absent_today || 0);
-      const unmarkedToday = Math.max(Number(totalStudents) - presentToday - absentToday, 0);
+      const lateArrivalsToday = Number(todayCounts.late_arrivals_today || 0);
+      const unmarkedToday = Math.max(
+        Number(totalEmployees) - presentToday - halfDayToday - absentToday,
+        0
+      );
+
+      const [[{ onLeaveToday }]] = await pool.execute(
+        `SELECT COUNT(DISTINCT employee_id) AS onLeaveToday
+         FROM leave_requests
+         WHERE status = 'approved' AND start_date <= ? AND end_date >= ?`,
+        [today, today]
+      );
 
       const [[{ pendingLeaves }]] = await pool.query(
         "SELECT COUNT(*) AS pendingLeaves FROM leave_requests WHERE status = 'pending'"
+      );
+      const [[{ unreadNotifications }]] = await pool.query(
+        "SELECT COUNT(*) AS unreadNotifications FROM notifications WHERE recipient_role = 'hr' AND is_read = 0"
       );
 
       const [[overall]] = await pool.query(
         `SELECT
           SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) AS present_total,
+          SUM(CASE WHEN status = 'half_day' THEN 1 ELSE 0 END) AS half_day_total,
+          SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS absent_total,
           COUNT(*) AS total_records
          FROM attendance`
       );
 
       const presentTotal = Number(overall.present_total || 0);
+      const halfDayTotal = Number(overall.half_day_total || 0);
+      const absentTotal = Number(overall.absent_total || 0);
       const totalRecords = Number(overall.total_records || 0);
-      const absentTotal = totalRecords - presentTotal;
-      const overallRate = totalRecords > 0 ? Math.round((presentTotal / totalRecords) * 100) : 0;
+      const overallRate =
+        totalRecords > 0
+          ? Math.round(((presentTotal + halfDayTotal * 0.5) / totalRecords) * 100)
+          : 0;
 
       const [trendRows] = await pool.execute(
         `SELECT date,
           SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) AS present,
+          SUM(CASE WHEN status = 'half_day' THEN 1 ELSE 0 END) AS half_day,
           SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS absent
          FROM attendance
          WHERE date >= ?
@@ -471,89 +1741,452 @@ app.get('/api/dashboard/stats', requireAuth(pool), async (req, res) => {
       const dailyTrend = dateList.map(({ date, label }) => {
         const row = trendMap.get(date);
         const present = Number(row?.present || 0);
+        const halfDay = Number(row?.half_day || 0);
         const absent = Number(row?.absent || 0);
-        const total = present + absent;
+        const total = present + halfDay + absent;
         return {
           date,
           label,
           present,
+          halfDay,
           absent,
-          rate: total > 0 ? Math.round((present / total) * 100) : 0,
+          rate: total > 0 ? Math.round(((present + halfDay * 0.5) / total) * 100) : 0,
         };
       });
 
-      const [studentRateRows] = await pool.query(
-        `SELECT u.id, u.name, u.roll_number,
+      const [employeeRateRows] = await pool.execute(
+        `SELECT u.id, u.name, u.employee_code,
           SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) AS present,
+          SUM(CASE WHEN a.status = 'half_day' THEN 1 ELSE 0 END) AS half_day,
           SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END) AS absent,
-          COUNT(a.id) AS total
+          COUNT(a.id) AS total,
+          (SELECT COALESCE(SUM(late_minutes), 0) FROM attendance WHERE employee_id = u.id AND DATE_FORMAT(date, '%Y-%m') = ?) AS monthly_late_minutes
          FROM users u
-         LEFT JOIN attendance a ON a.student_id = u.id
-         WHERE u.role = 'student'
+         LEFT JOIN attendance a ON a.employee_id = u.id
+         WHERE u.role = 'employee'
          GROUP BY u.id
-         ORDER BY u.roll_number ASC`
+         ORDER BY u.employee_code ASC`,
+        [currentMonth]
       );
 
-      const studentRates = studentRateRows.map((s) => ({
-        ...s,
-        present: Number(s.present || 0),
-        absent: Number(s.absent || 0),
-        total: Number(s.total || 0),
-        rate: Number(s.total) > 0 ? Math.round((Number(s.present || 0) / Number(s.total)) * 100) : 0,
+      const employeeRates = employeeRateRows.map((e) => {
+        const present = Number(e.present || 0);
+        const halfDay = Number(e.half_day || 0);
+        const total = Number(e.total || 0);
+        return {
+          ...e,
+          present,
+          halfDay,
+          absent: Number(e.absent || 0),
+          total,
+          monthly_late_minutes: Number(e.monthly_late_minutes || 0),
+          rate: total > 0 ? Math.round(((present + halfDay * 0.5) / total) * 100) : 0,
+        };
+      });
+
+      const shiftEndMins = parseTimeToMinutes(SHIFT_END_TIME) ?? 1050; // 17:30
+
+      // 1. Today's Attendance List (employee-wise) + Late Arrivals + Early Check-outs + Overtime
+      const [todayEmpRows] = await pool.execute(
+        `SELECT u.id, u.name, u.employee_code, u.department,
+          COALESCE(u.shift_name, 'General (09:00 - 17:30)') AS shift_name,
+          u.joining_date, u.date_of_birth, u.designation,
+          a.status AS today_status, a.entry_time, a.exit_time, a.late_minutes, a.worked_minutes
+         FROM users u
+         LEFT JOIN attendance a ON a.employee_id = u.id AND a.date = ?
+         WHERE u.role = 'employee'
+         ORDER BY u.employee_code ASC`,
+        [today]
+      );
+
+      const todayAttendanceList = todayEmpRows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        employee_code: r.employee_code,
+        department: r.department,
+        shift_name: r.shift_name,
+        status: r.today_status || 'unmarked',
+        entry_time: r.entry_time,
+        exit_time: r.exit_time,
+        late_minutes: Number(r.late_minutes || 0),
+        worked_minutes: r.worked_minutes != null ? Number(r.worked_minutes) : null,
       }));
 
+      const lateArrivalsList = todayAttendanceList.filter((r) => r.late_minutes > 0);
+      const earlyCheckoutsList = todayAttendanceList
+        .filter((r) => {
+          const exitM = parseTimeToMinutes(r.exit_time);
+          return exitM !== null && exitM < shiftEndMins;
+        })
+        .map((r) => ({
+          ...r,
+          early_minutes: shiftEndMins - parseTimeToMinutes(r.exit_time),
+        }));
+
+      // Overtime Summary (for current month or today)
+      const [overtimeRows] = await pool.execute(
+        `SELECT a.employee_id AS id, u.name, u.employee_code, u.department, a.date, a.exit_time, a.worked_minutes
+         FROM attendance a
+         JOIN users u ON u.id = a.employee_id
+         WHERE DATE_FORMAT(a.date, '%Y-%m') = ? AND a.exit_time IS NOT NULL`,
+        [currentMonth]
+      );
+      const overtimeMap = new Map();
+      for (const row of overtimeRows) {
+        const exitM = parseTimeToMinutes(row.exit_time);
+        if (exitM !== null && exitM > shiftEndMins) {
+          const extra = exitM - shiftEndMins;
+          const cur = overtimeMap.get(row.id) || {
+            id: row.id,
+            name: row.name,
+            employee_code: row.employee_code,
+            department: row.department,
+            overtime_minutes: 0,
+            days: 0,
+          };
+          cur.overtime_minutes += extra;
+          cur.days += 1;
+          overtimeMap.set(row.id, cur);
+        }
+      }
+      const overtimeList = Array.from(overtimeMap.values()).sort(
+        (a, b) => b.overtime_minutes - a.overtime_minutes
+      );
+
+      // Leave Summary & Pending Approvals
+      const [[leaveAgg]] = await pool.query(
+        `SELECT
+          SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
+          SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved,
+          SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected,
+          COUNT(*) AS total
+         FROM leave_requests`
+      );
+      const leaveSummary = {
+        pending: Number(leaveAgg.pending || 0),
+        approved: Number(leaveAgg.approved || 0),
+        rejected: Number(leaveAgg.rejected || 0),
+        total: Number(leaveAgg.total || 0),
+      };
+
+      const [pendingApprovalsList] = await pool.query(
+        `SELECT l.id, l.start_date, l.end_date, l.reason, u.name AS employee_name, u.employee_code
+         FROM leave_requests l
+         JOIN users u ON u.id = l.employee_id
+         WHERE l.status = 'pending'
+         ORDER BY l.created_at DESC
+         LIMIT 6`
+      );
+
+      // Department-wise & Shift-wise Attendance (today)
+      const deptMap = new Map();
+      const shiftMap = new Map();
+      for (const emp of todayAttendanceList) {
+        const dKey = emp.department || 'General';
+        const dObj = deptMap.get(dKey) || {
+          department: dKey,
+          total: 0,
+          present: 0,
+          halfDay: 0,
+          absent: 0,
+        };
+        dObj.total += 1;
+        if (emp.status === 'present') dObj.present += 1;
+        else if (emp.status === 'half_day') dObj.halfDay += 1;
+        else if (emp.status === 'absent') dObj.absent += 1;
+        deptMap.set(dKey, dObj);
+
+        const sKey = emp.shift_name || 'General (09:00 - 17:30)';
+        const sObj = shiftMap.get(sKey) || {
+          shift_name: sKey,
+          total: 0,
+          present: 0,
+          halfDay: 0,
+          absent: 0,
+        };
+        sObj.total += 1;
+        if (emp.status === 'present') sObj.present += 1;
+        else if (emp.status === 'half_day') sObj.halfDay += 1;
+        else if (emp.status === 'absent') sObj.absent += 1;
+        shiftMap.set(sKey, sObj);
+      }
+      const departmentStats = Array.from(deptMap.values()).map((d) => ({
+        ...d,
+        rate: d.total > 0 ? Math.round(((d.present + d.halfDay * 0.5) / d.total) * 100) : 0,
+      }));
+      const shiftStats = Array.from(shiftMap.values()).map((s) => ({
+        ...s,
+        rate: s.total > 0 ? Math.round(((s.present + s.halfDay * 0.5) / s.total) * 100) : 0,
+      }));
+
+      // Upcoming Holidays
+      const [upcomingHolidays] = await pool.execute(
+        'SELECT id, title, date, type FROM holidays WHERE date >= ? ORDER BY date ASC LIMIT 6',
+        [today]
+      );
+
+      // New Joiners
+      const [newJoiners] = await pool.query(
+        `SELECT id, name, employee_code, department, designation,
+          COALESCE(joining_date, DATE(created_at)) AS joined_on
+         FROM users
+         WHERE role = 'employee'
+         ORDER BY joined_on DESC, id DESC
+         LIMIT 5`
+      );
+
+      // Upcoming Birthdays & Work Anniversaries (next 45 days)
+      const upcomingEvents = [];
+      const todayDateObj = new Date(`${today}T00:00:00Z`);
+      for (const emp of todayEmpRows) {
+        const checkEvent = (dateStr, kind) => {
+          if (!dateStr) return;
+          const [, mm, dd] = String(dateStr).split('-').map(Number);
+          if (!mm || !dd) return;
+          const candidate = new Date(Date.UTC(todayDateObj.getUTCFullYear(), mm - 1, dd));
+          if (candidate < todayDateObj) {
+            candidate.setUTCFullYear(candidate.getUTCFullYear() + 1);
+          }
+          const diffDays = Math.round((candidate - todayDateObj) / 86400000);
+          if (diffDays >= 0 && diffDays <= 45) {
+            upcomingEvents.push({
+              id: `${emp.id}-${kind}`,
+              name: emp.name,
+              employee_code: emp.employee_code,
+              department: emp.department,
+              type: kind,
+              event_date: candidate.toISOString().slice(0, 10),
+              days_away: diffDays,
+            });
+          }
+        };
+        checkEvent(emp.date_of_birth, 'Birthday');
+        checkEvent(emp.joining_date, 'Work Anniversary');
+      }
+      upcomingEvents.sort((a, b) => a.days_away - b.days_away);
+
+      // Payroll Summary (current month payable days per employee)
+      const [monthAttRows] = await pool.execute(
+        `SELECT u.id, u.name, u.employee_code, u.department,
+          SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) AS present_days,
+          SUM(CASE WHEN a.status = 'half_day' THEN 1 ELSE 0 END) AS half_day_days,
+          SUM(CASE WHEN a.status = 'absent' THEN 1 ELSE 0 END) AS absent_days
+         FROM users u
+         LEFT JOIN attendance a ON a.employee_id = u.id AND DATE_FORMAT(a.date, '%Y-%m') = ?
+         WHERE u.role = 'employee'
+         GROUP BY u.id
+         ORDER BY u.employee_code ASC`,
+        [currentMonth]
+      );
+      const [monthApprovedLeaves] = await pool.execute(
+        `SELECT employee_id, start_date, end_date
+         FROM leave_requests
+         WHERE status = 'approved' AND (DATE_FORMAT(start_date, '%Y-%m') = ? OR DATE_FORMAT(end_date, '%Y-%m') = ?)`,
+        [currentMonth, currentMonth]
+      );
+      const leaveDaysByEmp = new Map();
+      for (const lv of monthApprovedLeaves) {
+        const [sy, sm, sd] = lv.start_date.split('-').map(Number);
+        const [ey, em, ed] = lv.end_date.split('-').map(Number);
+        const cur = new Date(Date.UTC(sy, sm - 1, sd));
+        const end = new Date(Date.UTC(ey, em - 1, ed));
+        let cnt = 0;
+        while (cur <= end && cnt < 31) {
+          if (cur.toISOString().slice(0, 7) === currentMonth) cnt++;
+          cur.setUTCDate(cur.getUTCDate() + 1);
+        }
+        leaveDaysByEmp.set(lv.employee_id, (leaveDaysByEmp.get(lv.employee_id) || 0) + cnt);
+      }
+
+      const payrollSummary = monthAttRows.map((p) => {
+        const presentDays = Number(p.present_days || 0);
+        const halfDayDays = Number(p.half_day_days || 0);
+        const absentDays = Number(p.absent_days || 0);
+        const approvedLeaveDays = leaveDaysByEmp.get(p.id) || 0;
+        const payableDays = presentDays + halfDayDays * 0.5 + approvedLeaveDays;
+        return {
+          id: p.id,
+          name: p.name,
+          employee_code: p.employee_code,
+          department: p.department,
+          presentDays,
+          halfDayDays,
+          absentDays,
+          approvedLeaveDays,
+          payableDays,
+        };
+      });
+
+      // Missing Punch Alerts (checked in, no check-out)
+      const [missingPunchList] = await pool.execute(
+        `SELECT a.id, a.date, a.entry_time, a.status, u.id AS employee_id, u.name, u.employee_code, u.department
+         FROM attendance a
+         JOIN users u ON u.id = a.employee_id
+         WHERE u.role = 'employee' AND a.date >= ? AND a.entry_time IS NOT NULL AND a.exit_time IS NULL AND a.status != 'absent'
+         ORDER BY a.date DESC, a.entry_time ASC
+         LIMIT 20`,
+        [startDate]
+      );
+
+      // Punctuality Analytics (for selected range)
+      const [punctualityRows] = await pool.execute(
+        `SELECT entry_time, exit_time, late_minutes
+         FROM attendance
+         WHERE date >= ? AND status != 'absent' AND entry_time IS NOT NULL`,
+        [startDate]
+      );
+      let onTimeCount = 0;
+      let lateCount = 0;
+      let earlyExitCount = 0;
+      for (const p of punctualityRows) {
+        if (Number(p.late_minutes || 0) > 0) lateCount++;
+        else onTimeCount++;
+        const exitM = parseTimeToMinutes(p.exit_time);
+        if (exitM !== null && exitM < shiftEndMins) earlyExitCount++;
+      }
+      const punctualityAnalytics = [
+        { name: 'On-Time Check-ins', value: onTimeCount },
+        { name: 'Late Arrivals', value: lateCount },
+        { name: 'Early Exits', value: earlyExitCount },
+      ];
+
+      // Leave Analytics (Casual, Sick, Earned, Pending)
+      const [[leaveTypeAgg]] = await pool.query(
+        `SELECT
+          SUM(CASE WHEN leave_type = 'casual' THEN 1 ELSE 0 END) AS casual,
+          SUM(CASE WHEN leave_type = 'sick' THEN 1 ELSE 0 END) AS sick,
+          SUM(CASE WHEN leave_type = 'earned' THEN 1 ELSE 0 END) AS earned,
+          SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending
+         FROM leave_requests`
+      );
+      const leaveAnalytics = [
+        { name: 'Casual Leave', value: Number(leaveTypeAgg.casual || 0) },
+        { name: 'Sick Leave', value: Number(leaveTypeAgg.sick || 0) },
+        { name: 'Earned Leave', value: Number(leaveTypeAgg.earned || 0) },
+        { name: 'Pending', value: Number(leaveTypeAgg.pending || 0) },
+      ];
+
       return res.json({
-        role: 'teacher',
+        role: 'hr',
         today,
+        currentMonth,
+        shiftStartTime: SHIFT_START_TIME,
+        shiftEndTime: SHIFT_END_TIME,
+        monthlyLateLimit: MONTHLY_LATE_LIMIT_MINUTES,
         summary: {
-          totalStudents: Number(totalStudents),
+          totalEmployees: Number(totalEmployees),
           presentToday,
+          halfDayToday,
           absentToday,
+          lateArrivalsToday,
+          onLeaveToday: Number(onLeaveToday || 0),
+          missingPunchCount: missingPunchList.length,
           unmarkedToday,
           pendingLeaves: Number(pendingLeaves),
+          unreadNotifications: Number(unreadNotifications),
           overallRate,
         },
         statusBreakdown: [
           { name: 'Present', value: presentTotal },
+          { name: 'Half Day', value: halfDayTotal },
           { name: 'Absent', value: absentTotal },
         ],
         dailyTrend,
-        studentRates,
+        employeeRates,
+        punctualityAnalytics,
+        leaveAnalytics,
+        operations: {
+          lateArrivalsList,
+          earlyCheckoutsList,
+          missingPunchList,
+          leaveSummary,
+          pendingApprovalsList,
+          todayAttendanceList,
+          departmentStats,
+          overtimeList,
+          shiftStats,
+          upcomingHolidays,
+          upcomingEvents: upcomingEvents.slice(0, 8),
+          newJoiners,
+          payrollSummary,
+        },
       });
     }
 
-    // Student dashboard stats
+    // Employee dashboard stats
     const [[myOverall]] = await pool.execute(
       `SELECT
         SUM(CASE WHEN status = 'present' THEN 1 ELSE 0 END) AS present_days,
+        SUM(CASE WHEN status = 'half_day' THEN 1 ELSE 0 END) AS half_day_days,
         SUM(CASE WHEN status = 'absent' THEN 1 ELSE 0 END) AS absent_days,
         COUNT(*) AS total_days
-       FROM attendance WHERE student_id = ?`,
+       FROM attendance WHERE employee_id = ?`,
       [req.user.id]
     );
 
     const [todayRows] = await pool.execute(
-      'SELECT status, marked_by_role FROM attendance WHERE student_id = ? AND date = ?',
+      `SELECT status, entry_time, exit_time, lunch_out, lunch_in, tea_out, tea_in,
+              gate_pass_out, gate_pass_in, gate_pass_reason, gate_pass_approved_by,
+              late_minutes, worked_minutes, marked_by_role
+       FROM attendance WHERE employee_id = ? AND date = ?`,
       [req.user.id, today]
     );
     const todayRecord = todayRows[0];
+
+    const monthlyLateSummary = await getMonthlyLateSummary(pool, req.user.id, today);
+
+    const [adjustments] = await pool.execute(
+      `SELECT a.*, h.name AS adjusted_by_name
+       FROM employee_adjustments a
+       JOIN users h ON h.id = a.adjusted_by
+       WHERE a.employee_id = ?
+       ORDER BY a.created_at DESC`,
+      [req.user.id]
+    );
+
+    const [[adjSums]] = await pool.execute(
+      `SELECT
+        COALESCE(SUM(full_day_delta), 0) AS full_day_adj,
+        COALESCE(SUM(half_day_delta), 0) AS half_day_adj,
+        COALESCE(SUM(absent_delta), 0) AS absent_adj
+       FROM employee_adjustments
+       WHERE employee_id = ?`,
+      [req.user.id]
+    );
 
     const [[leaveCounts]] = await pool.execute(
       `SELECT
         SUM(CASE WHEN status = 'pending' THEN 1 ELSE 0 END) AS pending,
         SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) AS approved,
         SUM(CASE WHEN status = 'rejected' THEN 1 ELSE 0 END) AS rejected
-       FROM leave_requests WHERE student_id = ?`,
+       FROM leave_requests WHERE employee_id = ?`,
+      [req.user.id]
+    );
+
+    const [approvedLeavesList] = await pool.execute(
+      `SELECT l.id, l.start_date, l.end_date, l.reason, l.review_note, l.reviewed_at, r.name AS reviewed_by_name
+       FROM leave_requests l
+       LEFT JOIN users r ON r.id = l.reviewed_by
+       WHERE l.employee_id = ? AND l.status = 'approved'
+       ORDER BY l.start_date DESC`,
       [req.user.id]
     );
 
     const presentDays = Number(myOverall.present_days || 0);
+    const halfDayDays = Number(myOverall.half_day_days || 0);
     const absentDays = Number(myOverall.absent_days || 0);
     const totalDays = Number(myOverall.total_days || 0);
-    const attendanceRate = totalDays > 0 ? Math.round((presentDays / totalDays) * 100) : 0;
+    const effectivePresentDays = Math.max(presentDays + Number(adjSums.full_day_adj || 0), 0);
+    const effectiveHalfDayDays = Math.max(halfDayDays + Number(adjSums.half_day_adj || 0), 0);
+    const effectiveAbsentDays = Math.max(absentDays + Number(adjSums.absent_adj || 0), 0);
+    const effectiveTotal = effectivePresentDays + effectiveHalfDayDays + effectiveAbsentDays;
+    const attendanceRate =
+      effectiveTotal > 0
+        ? Math.round(((effectivePresentDays + effectiveHalfDayDays * 0.5) / effectiveTotal) * 100)
+        : 0;
 
     const [myTrendRows] = await pool.execute(
-      'SELECT date, status FROM attendance WHERE student_id = ? AND date >= ?',
+      'SELECT date, status FROM attendance WHERE employee_id = ? AND date >= ?',
       [req.user.id, startDate]
     );
     const myTrendMap = new Map(myTrendRows.map((r) => [r.date, r.status]));
@@ -564,27 +2197,49 @@ app.get('/api/dashboard/stats', requireAuth(pool), async (req, res) => {
         date,
         label,
         present: status === 'present' ? 1 : 0,
+        halfDay: status === 'half_day' ? 1 : 0,
         absent: status === 'absent' ? 1 : 0,
-        rate: status === 'present' ? 100 : status === 'absent' ? 0 : null,
+        rate:
+          status === 'present' ? 100 : status === 'half_day' ? 50 : status === 'absent' ? 0 : null,
       };
     });
 
     res.json({
-      role: 'student',
+      role: 'employee',
       today,
+      shiftStartTime: SHIFT_START_TIME,
+      shiftEndTime: SHIFT_END_TIME,
+      monthlyLateSummary,
       summary: {
-        presentDays,
-        absentDays,
-        totalDays,
+        presentDays: effectivePresentDays,
+        halfDayDays: effectiveHalfDayDays,
+        absentDays: effectiveAbsentDays,
+        totalDays: effectiveTotal,
         attendanceRate,
         todayStatus: todayRecord?.status || 'unmarked',
+        todayEntryTime: todayRecord?.entry_time || null,
+        todayExitTime: todayRecord?.exit_time || null,
+        todayLunchOut: todayRecord?.lunch_out || null,
+        todayLunchIn: todayRecord?.lunch_in || null,
+        todayTeaOut: todayRecord?.tea_out || null,
+        todayTeaIn: todayRecord?.tea_in || null,
+        todayGatePassOut: todayRecord?.gate_pass_out || null,
+        todayGatePassIn: todayRecord?.gate_pass_in || null,
+        todayGatePassReason: todayRecord?.gate_pass_reason || '',
+        todayGatePassApprovedBy: todayRecord?.gate_pass_approved_by || '',
+        todayLateMinutes: Number(todayRecord?.late_minutes || 0),
+        todayWorkedMinutes:
+          todayRecord?.worked_minutes != null ? Number(todayRecord.worked_minutes) : null,
         todayMarkedByRole: todayRecord?.marked_by_role || null,
         pendingLeaves: Number(leaveCounts.pending || 0),
         approvedLeaves: Number(leaveCounts.approved || 0),
         rejectedLeaves: Number(leaveCounts.rejected || 0),
       },
+      adjustments,
+      approvedLeavesList,
       statusBreakdown: [
         { name: 'Present', value: presentDays },
+        { name: 'Half Day', value: halfDayDays },
         { name: 'Absent', value: absentDays },
       ],
       dailyTrend,

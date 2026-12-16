@@ -1,6 +1,27 @@
-import { useEffect, useState } from 'react';
-import { Check, X, Search, Calendar, Lock, UserCheck, Shield } from 'lucide-react';
+import { Fragment, useEffect, useState } from 'react';
+import {
+  Check,
+  X,
+  Search,
+  Calendar,
+  Lock,
+  Shield,
+  Clock,
+  AlertCircle,
+  Eye,
+  DoorOpen,
+  UserPlus,
+  Download,
+  Users,
+  CheckCircle2,
+  XCircle,
+  CalendarCheck,
+  RotateCcw,
+} from 'lucide-react';
 import { api } from '../api';
+import EmployeeDetailPanel from './EmployeeDetailPanel';
+import AttendanceCalendar from './AttendanceCalendar';
+import Pagination from './Pagination';
 
 function todayISO() {
   const d = new Date();
@@ -10,27 +31,119 @@ function todayISO() {
   return `${y}-${m}-${day}`;
 }
 
-export default function AttendanceView({ user }) {
-  const isTeacher = user.role === 'teacher';
+function currentHHMM() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function formatDuration(mins) {
+  if (mins == null) return '—';
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${h}h ${m}m`;
+}
+
+function parseTimeToMins(hhmm) {
+  if (!hhmm) return null;
+  const [h, m] = hhmm.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+const DEPT_COLORS = [
+  'bg-indigo-100 text-indigo-700',
+  'bg-sky-100 text-sky-700',
+  'bg-emerald-100 text-emerald-700',
+  'bg-amber-100 text-amber-800',
+  'bg-purple-100 text-purple-700',
+];
+
+export default function AttendanceView({
+  user,
+  selectedEmployeeFromNav = null,
+  onClearNavEmployee = () => {},
+  filterGatePassOnly = false,
+}) {
+  const isHR = user.role === 'hr';
   const [selectedDate, setSelectedDate] = useState(todayISO());
-  const [students, setStudents] = useState([]);
+  const [employees, setEmployees] = useState([]);
   const [records, setRecords] = useState([]);
+  const [approvedLeaves, setApprovedLeaves] = useState([]);
+  const [monthlyLateSummary, setMonthlyLateSummary] = useState(null);
+
+  // HR filters & pagination
   const [search, setSearch] = useState('');
+  const [deptFilter, setDeptFilter] = useState('all');
+  const [shiftFilter, setShiftFilter] = useState('all');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [selectedIds, setSelectedIds] = useState([]);
+  const [hrPageSize, setHrPageSize] = useState(10);
+
+  const [selectedEmployeeIdOrCode, setSelectedEmployeeIdOrCode] = useState(null);
+  const [hrPage, setHrPage] = useState(1);
+  const [empPage, setEmpPage] = useState(1);
+  const [calendarMonth, setCalendarMonth] = useState(todayISO().slice(0, 7));
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  // HR quick Add Employee form state
+  const [showAddEmp, setShowAddEmp] = useState(false);
+  const [newEmp, setNewEmp] = useState({
+    name: '',
+    employeeCode: '',
+    email: '',
+    department: 'Engineering',
+    designation: '',
+    phone: '',
+    password: 'admin123',
+  });
+
+  // HR inline editor state for a specific employee row
+  const [editingEmpId, setEditingEmpId] = useState(null);
+  const [hrForm, setHrForm] = useState({
+    status: 'present',
+    entryTime: '',
+    exitTime: '',
+    gatePassOut: '',
+    gatePassIn: '',
+    gatePassReason: '',
+    gatePassApprovedBy: '',
+    note: '',
+  });
+
+  // Employee entry/gate pass/exit inputs
+  const [entryTime, setEntryTime] = useState(currentHHMM());
+  const [exitTime, setExitTime] = useState('');
+  const [gatePassOut, setGatePassOut] = useState('');
+  const [gatePassIn, setGatePassIn] = useState('');
+  const [gatePassReason, setGatePassReason] = useState('');
+  const [gatePassApprovedBy, setGatePassApprovedBy] = useState('');
+
   const loadData = async () => {
     setLoading(true);
     setError('');
     try {
-      if (isTeacher) {
-        const data = await api.getStudents(selectedDate);
-        setStudents(data.students || []);
+      if (isHR) {
+        const data = await api.getEmployees(selectedDate);
+        setEmployees(data.employees || []);
+        setSelectedIds([]);
       } else {
         const data = await api.getAttendance();
-        setRecords(data.records || []);
+        const recs = data.records || [];
+        setRecords(recs);
+        setApprovedLeaves(data.approvedLeaves || []);
+        setMonthlyLateSummary(data.monthlyLateSummary || null);
+        const todayRec = recs.find((r) => r.date === todayISO());
+        if (todayRec) {
+          if (todayRec.entry_time) setEntryTime(todayRec.entry_time);
+          setExitTime(todayRec.exit_time || '');
+          setGatePassOut(todayRec.gate_pass_out || '');
+          setGatePassIn(todayRec.gate_pass_in || '');
+          setGatePassReason(todayRec.gate_pass_reason || '');
+          setGatePassApprovedBy(todayRec.gate_pass_approved_by || '');
+        }
       }
     } catch (err) {
       setError(err.message);
@@ -40,18 +153,28 @@ export default function AttendanceView({ user }) {
   };
 
   useEffect(() => {
-    loadData();
-  }, [selectedDate, isTeacher]);
+    if (selectedEmployeeFromNav) {
+      setSelectedEmployeeIdOrCode(selectedEmployeeFromNav);
+    }
+  }, [selectedEmployeeFromNav]);
 
-  const handleTeacherMark = async (studentId, status) => {
-    setSavingId(studentId);
+  useEffect(() => {
+    setHrPage(1);
+  }, [search, deptFilter, shiftFilter, statusFilter, selectedDate, filterGatePassOnly, hrPageSize]);
+
+  useEffect(() => {
+    loadData();
+  }, [selectedDate, isHR]);
+
+  const handleHRMark = async (employeeId, status) => {
+    setSavingId(employeeId);
     setMessage('');
     setError('');
     try {
-      await api.markAttendance({ studentId, date: selectedDate, status });
-      setStudents((prev) =>
-        prev.map((s) =>
-          s.id === studentId ? { ...s, today_status: status, today_marked_by_role: 'teacher' } : s
+      await api.markAttendance({ employeeId, date: selectedDate, status });
+      setEmployees((prev) =>
+        prev.map((e) =>
+          e.id === employeeId ? { ...e, today_status: status, today_marked_by_role: 'hr' } : e
         )
       );
       setMessage(`Updated attendance for ${selectedDate}.`);
@@ -62,17 +185,56 @@ export default function AttendanceView({ user }) {
     }
   };
 
-  const handleBulkMark = async (status) => {
-    if (students.length === 0) return;
+  const openHREditor = (emp) => {
+    if (editingEmpId === emp.id) {
+      setEditingEmpId(null);
+      return;
+    }
+    setEditingEmpId(emp.id);
+    setHrForm({
+      status: emp.today_status || 'present',
+      entryTime: emp.today_entry_time || '09:00',
+      exitTime: emp.today_exit_time || '',
+      gatePassOut: emp.today_gate_pass_out || '',
+      gatePassIn: emp.today_gate_pass_in || '',
+      gatePassReason: emp.today_gate_pass_reason || '',
+      gatePassApprovedBy: emp.today_gate_pass_approved_by || user.name || '',
+      note: emp.today_note || '',
+    });
+  };
+
+  const handleHRSaveDetails = async (e, empId) => {
+    e.preventDefault();
+    setSavingId(empId);
+    setMessage('');
+    setError('');
+    try {
+      await api.markAttendance({
+        employeeId: empId,
+        date: selectedDate,
+        ...hrForm,
+      });
+      setMessage(`Saved attendance & gate pass record for ${selectedDate}.`);
+      setEditingEmpId(null);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleBulkMark = async (status, targetList) => {
+    if (targetList.length === 0) return;
     setSavingId('bulk');
     setMessage('');
     setError('');
     try {
       await api.bulkMarkAttendance(
         selectedDate,
-        students.map((s) => ({ studentId: s.id, status }))
+        targetList.map((e) => ({ employeeId: e.id, status }))
       );
-      setMessage(`Marked all ${students.length} students as ${status} for ${selectedDate}.`);
+      setMessage(`Marked ${targetList.length} employee(s) as ${status} for ${selectedDate}.`);
       await loadData();
     } catch (err) {
       setError(err.message);
@@ -81,13 +243,65 @@ export default function AttendanceView({ user }) {
     }
   };
 
-  const handleStudentMarkPresent = async () => {
+  const handleCreateEmployee = async (e) => {
+    e.preventDefault();
+    setSavingId('create-emp');
+    setMessage('');
+    setError('');
+    try {
+      const res = await api.createEmployee(newEmp);
+      setMessage(
+        `Created employee ${res.employee.name} (${res.employee.employee_code}). Employee can now log in with code "${res.employee.employee_code}" and password "${newEmp.password}".`
+      );
+      setNewEmp({
+        name: '',
+        employeeCode: '',
+        email: '',
+        department: 'Engineering',
+        designation: '',
+        phone: '',
+        password: 'admin123',
+      });
+      setShowAddEmp(false);
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleEmployeeTimeSubmit = async (e) => {
+    e.preventDefault();
     setSavingId('self');
     setMessage('');
     setError('');
     try {
-      await api.markAttendance({ status: 'present', date: todayISO() });
-      setMessage('You are marked Present for today!');
+      const res = await api.markAttendance({
+        date: todayISO(),
+        entryTime,
+        exitTime: exitTime || '',
+        gatePassOut: gatePassOut || '',
+        gatePassIn: gatePassIn || '',
+        gatePassReason: gatePassReason || '',
+        gatePassApprovedBy: gatePassApprovedBy || '',
+      });
+      const rec = res.record;
+      if (rec.status === 'absent') {
+        setMessage(
+          'Marked Absent: Worked < 4 hours and did not return from gate pass. HR notified (HR can update if there is a valid reason).'
+        );
+      } else if (rec.status === 'half_day') {
+        setMessage(
+          `Exit time (${rec.exit_time}) saved. Worked ${formatDuration(rec.worked_minutes)} (<= 4 hrs) — marked as Half Day & HR notified.`
+        );
+      } else if (rec.late_minutes > 0) {
+        setMessage(
+          `Attendance & gate-pass record saved. Marked down ${rec.late_minutes} min late & HR notified.`
+        );
+      } else {
+        setMessage('Attendance & gate-pass record saved for today!');
+      }
       await loadData();
     } catch (err) {
       setError(err.message);
@@ -96,61 +310,428 @@ export default function AttendanceView({ user }) {
     }
   };
 
-  if (isTeacher) {
-    const filtered = students.filter(
-      (s) =>
-        s.name.toLowerCase().includes(search.toLowerCase()) ||
-        (s.roll_number || '').toLowerCase().includes(search.toLowerCase())
-    );
+  if (isHR) {
+    if (selectedEmployeeIdOrCode) {
+      return (
+        <EmployeeDetailPanel
+          employeeIdOrCode={selectedEmployeeIdOrCode}
+          onBack={() => {
+            setSelectedEmployeeIdOrCode(null);
+            onClearNavEmployee();
+          }}
+        />
+      );
+    }
+
+    const totalCount = employees.length;
+    const presentCount = employees.filter((e) => e.today_status === 'present').length;
+    const absentCount = employees.filter((e) => e.today_status === 'absent').length;
+    const lateCount = employees.filter((e) => e.today_late_minutes > 0).length;
+    const onLeaveCount = employees.filter((e) => e.on_leave_today).length;
+    const halfDayCount = employees.filter((e) => e.today_status === 'half_day').length;
+    const pct = (n) => (totalCount > 0 ? `${((n / totalCount) * 100).toFixed(1)}%` : '0.0%');
+
+    const departments = Array.from(new Set(employees.map((e) => e.department).filter(Boolean)));
+    const shifts = Array.from(new Set(employees.map((e) => e.shift_name).filter(Boolean)));
+
+    const filtered = employees.filter((e) => {
+      const matchesSearch =
+        (e.employee_code || '').toLowerCase().includes(search.toLowerCase()) ||
+        e.name.toLowerCase().includes(search.toLowerCase());
+      if (!matchesSearch) return false;
+      if (deptFilter !== 'all' && e.department !== deptFilter) return false;
+      if (shiftFilter !== 'all' && e.shift_name !== shiftFilter) return false;
+      if (filterGatePassOnly && !e.today_gate_pass_out) return false;
+
+      if (statusFilter === 'present' && e.today_status !== 'present') return false;
+      if (statusFilter === 'absent' && e.today_status !== 'absent') return false;
+      if (statusFilter === 'half_day' && e.today_status !== 'half_day') return false;
+      if (statusFilter === 'late' && !(e.today_late_minutes > 0)) return false;
+      if (statusFilter === 'on_leave' && !e.on_leave_today) return false;
+      if (statusFilter === 'unmarked' && (e.today_status || e.on_leave_today)) return false;
+      return true;
+    });
+
+    const pageSlice = filtered.slice((hrPage - 1) * hrPageSize, hrPage * hrPageSize);
+    const allPageSelected =
+      pageSlice.length > 0 && pageSlice.every((e) => selectedIds.includes(e.id));
+
+    const toggleSelectAllPage = () => {
+      if (allPageSelected) {
+        setSelectedIds((prev) => prev.filter((id) => !pageSlice.some((e) => e.id === id)));
+      } else {
+        setSelectedIds((prev) => Array.from(new Set([...prev, ...pageSlice.map((e) => e.id)])));
+      }
+    };
+
+    const toggleSelectOne = (id) => {
+      setSelectedIds((prev) =>
+        prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+      );
+    };
+
+    const bulkTargets =
+      selectedIds.length > 0 ? employees.filter((e) => selectedIds.includes(e.id)) : filtered;
+
+    const handleCodeLookup = (e) => {
+      e.preventDefault();
+      const trimmed = search.trim();
+      if (!trimmed) return;
+      const exactCodeMatch = employees.find(
+        (emp) => (emp.employee_code || '').toLowerCase() === trimmed.toLowerCase()
+      );
+      setSelectedEmployeeIdOrCode(exactCodeMatch ? exactCodeMatch.id : trimmed);
+    };
+
+    const resetFilters = () => {
+      setSearch('');
+      setDeptFilter('all');
+      setShiftFilter('all');
+      setStatusFilter('all');
+    };
+
+    const handleExport = async () => {
+      try {
+        await api.downloadExportCsv(selectedDate.slice(0, 7), deptFilter);
+      } catch (err) {
+        setError(err.message);
+      }
+    };
 
     return (
       <div className="space-y-5">
+        {/* Header Row */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
-            <h2 className="text-xl font-bold text-slate-900">Manage Class Attendance</h2>
+            <h2 className="text-xl font-bold text-slate-900">
+              {filterGatePassOnly ? 'Gate Passes' : 'Manage Employee Attendance'}
+            </h2>
             <p className="text-sm text-slate-500">
-              Full teacher access: mark any student Present or Absent
+              HR access: fill or review entry/exit, gate pass &amp; monthly late minutes
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setShowAddEmp((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition"
+            >
+              <UserPlus className="w-4 h-4" />
+              {showAddEmp ? 'Close Form' : '+ Add Employee'}
+            </button>
             <div className="relative">
               <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
+            </div>
+            <button
+              type="button"
+              onClick={handleExport}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition"
+            >
+              <Download className="w-4 h-4 text-indigo-600" />
+              Export
+            </button>
+          </div>
+        </div>
+
+        {/* 6 KPI Summary Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-sm flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
+              <Users className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">Total Employees</p>
+              <p className="text-lg font-bold text-slate-900">{totalCount}</p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-sm flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">Present</p>
+              <p className="text-lg font-bold text-slate-900">
+                {presentCount}{' '}
+                <span className="text-[11px] font-semibold text-emerald-600">
+                  ({pct(presentCount)})
+                </span>
+              </p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-sm flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-rose-50 text-rose-600">
+              <XCircle className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">Absent</p>
+              <p className="text-lg font-bold text-slate-900">
+                {absentCount}{' '}
+                <span className="text-[11px] font-semibold text-rose-600">
+                  ({pct(absentCount)})
+                </span>
+              </p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-sm flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-amber-50 text-amber-600">
+              <Clock className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">Late</p>
+              <p className="text-lg font-bold text-slate-900">
+                {lateCount}{' '}
+                <span className="text-[11px] font-semibold text-amber-600">
+                  ({pct(lateCount)})
+                </span>
+              </p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-sm flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-sky-50 text-sky-600">
+              <CalendarCheck className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">On Leave</p>
+              <p className="text-lg font-bold text-slate-900">
+                {onLeaveCount}{' '}
+                <span className="text-[11px] font-semibold text-sky-600">
+                  ({pct(onLeaveCount)})
+                </span>
+              </p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-3.5 shadow-sm flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-purple-50 text-purple-600">
+              <Clock className="w-4 h-4" />
+            </div>
+            <div>
+              <p className="text-[11px] font-medium text-slate-500">Half Day</p>
+              <p className="text-lg font-bold text-slate-900">
+                {halfDayCount}{' '}
+                <span className="text-[11px] font-semibold text-purple-600">
+                  ({pct(halfDayCount)})
+                </span>
+              </p>
             </div>
           </div>
         </div>
 
-        {/* Search & Bulk Actions */}
-        <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-sm">
-          <div className="relative flex-1">
+        {/* Add Employee Collapsible Form */}
+        {showAddEmp && (
+          <form
+            onSubmit={handleCreateEmployee}
+            className="bg-white rounded-2xl border border-emerald-200 p-5 shadow-sm space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                Create New Employee (HR Access)
+              </h3>
+              <span className="text-[11px] text-slate-500">
+                Employee can log in immediately after creation
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <input
+                type="text"
+                required
+                value={newEmp.name}
+                onChange={(e) => setNewEmp({ ...newEmp, name: e.target.value })}
+                placeholder="Full Name *"
+                className="px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <input
+                type="text"
+                required
+                value={newEmp.employeeCode}
+                onChange={(e) => setNewEmp({ ...newEmp, employeeCode: e.target.value })}
+                placeholder="Employee Code * (e.g. YY-106)"
+                className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <input
+                type="email"
+                required
+                value={newEmp.email}
+                onChange={(e) => setNewEmp({ ...newEmp, email: e.target.value })}
+                placeholder="Email *"
+                className="px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <input
+                type="text"
+                value={newEmp.department}
+                onChange={(e) => setNewEmp({ ...newEmp, department: e.target.value })}
+                placeholder="Department"
+                className="px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <input
+                type="text"
+                value={newEmp.designation}
+                onChange={(e) => setNewEmp({ ...newEmp, designation: e.target.value })}
+                placeholder="Designation"
+                className="px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <input
+                type="text"
+                value={newEmp.phone}
+                onChange={(e) => setNewEmp({ ...newEmp, phone: e.target.value })}
+                placeholder="Phone"
+                className="px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <input
+                type="text"
+                required
+                value={newEmp.password}
+                onChange={(e) => setNewEmp({ ...newEmp, password: e.target.value })}
+                placeholder="Password * (min 6 chars)"
+                className="px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddEmp(false)}
+                  className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingId === 'create-emp'}
+                  className="flex-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-60"
+                >
+                  {savingId === 'create-emp' ? 'Saving...' : 'Create'}
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {/* Filter Bar */}
+        <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+          <form onSubmit={handleCodeLookup} className="md:col-span-5 relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search student by name or roll number..."
-              className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              placeholder="Search by Employee Code (e.g. YY-101) or name..."
+              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
+          </form>
+          <div className="md:col-span-2">
+            <select
+              value={deptFilter}
+              onChange={(e) => setDeptFilter(e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="all">All Departments</option>
+              {departments.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
           </div>
+          <div className="md:col-span-2">
+            <select
+              value={shiftFilter}
+              onChange={(e) => setShiftFilter(e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="all">All Shifts</option>
+              {shifts.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="md:col-span-2">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="all">All Status</option>
+              <option value="present">Present</option>
+              <option value="absent">Absent</option>
+              <option value="late">Late</option>
+              <option value="on_leave">On Leave</option>
+              <option value="half_day">Half Day</option>
+              <option value="unmarked">Unmarked</option>
+            </select>
+          </div>
+          <div className="md:col-span-1">
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="w-full inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
+              title="Reset filters"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset
+            </button>
+          </div>
+        </div>
+
+        {/* Status Pill Tabs + Bulk Actions */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'all', label: `All Employees (${totalCount})`, dot: null },
+              { id: 'present', label: `Present (${presentCount})`, dot: 'bg-emerald-500' },
+              { id: 'absent', label: `Absent (${absentCount})`, dot: 'bg-rose-500' },
+              { id: 'late', label: `Late (${lateCount})`, dot: 'bg-amber-500' },
+              { id: 'on_leave', label: `On Leave (${onLeaveCount})`, dot: 'bg-sky-500' },
+              { id: 'half_day', label: `Half Day (${halfDayCount})`, dot: 'bg-purple-500' },
+            ].map((pill) => {
+              const active = statusFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setStatusFilter(pill.id)}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
+                    active
+                      ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {pill.dot && (
+                    <span
+                      className={`w-2 h-2 rounded-full ${active ? 'bg-white' : pill.dot}`}
+                    />
+                  )}
+                  {pill.label}
+                </button>
+              );
+            })}
+          </div>
+
           <div className="flex gap-2">
             <button
-              onClick={() => handleBulkMark('present')}
-              disabled={savingId === 'bulk'}
-              className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition disabled:opacity-60"
+              onClick={() => handleBulkMark('present', bulkTargets)}
+              disabled={savingId === 'bulk' || bulkTargets.length === 0}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition disabled:opacity-50"
             >
-              Mark All Present
+              <Check className="w-3.5 h-3.5" />
+              {selectedIds.length > 0
+                ? `Mark Selected Present (${selectedIds.length})`
+                : 'Mark All Present'}
             </button>
             <button
-              onClick={() => handleBulkMark('absent')}
-              disabled={savingId === 'bulk'}
-              className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition disabled:opacity-60"
+              onClick={() => handleBulkMark('absent', bulkTargets)}
+              disabled={savingId === 'bulk' || bulkTargets.length === 0}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold transition disabled:opacity-50"
             >
-              Mark All Absent
+              <X className="w-3.5 h-3.5" />
+              {selectedIds.length > 0
+                ? `Mark Selected Absent (${selectedIds.length})`
+                : 'Mark All Absent'}
             </button>
           </div>
         </div>
@@ -166,94 +747,442 @@ export default function AttendanceView({ user }) {
           </div>
         )}
 
-        {/* Roster List */}
+        {/* Employee Attendance List Table */}
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-          {loading ? (
-            <div className="p-8 text-center text-sm text-slate-500">Loading students...</div>
-          ) : filtered.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-500">No students match your search.</div>
-          ) : (
-            <div className="divide-y divide-slate-100">
-              {filtered.map((student) => (
-                <div
-                  key={student.id}
-                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 transition"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-indigo-100 text-indigo-700 font-bold text-sm flex items-center justify-center shrink-0">
-                      {student.name.charAt(0)}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-sm text-slate-900">{student.name}</span>
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-medium">
-                          {student.roll_number || 'N/A'}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3 text-xs text-slate-500 mt-0.5">
-                        <span>Overall: {student.attendance_rate}%</span>
-                        {student.today_marked_by_role && (
-                          <span className="inline-flex items-center gap-1 text-slate-400">
-                            <Shield className="w-3 h-3" />
-                            Marked by {student.today_marked_by_role}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
+          <div className="px-5 py-3.5 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900">Employee Attendance List</h3>
+            <div className="flex items-center gap-3 text-xs text-slate-500">
+              <span>
+                Showing{' '}
+                {filtered.length === 0
+                  ? 0
+                  : `${(hrPage - 1) * hrPageSize + 1}–${Math.min(
+                      hrPage * hrPageSize,
+                      filtered.length
+                    )}`}{' '}
+                of {filtered.length}
+              </span>
+              <select
+                value={hrPageSize}
+                onChange={(e) => setHrPageSize(Number(e.target.value))}
+                className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+              >
+                <option value={10}>10 per page</option>
+                <option value={20}>20 per page</option>
+                <option value={50}>50 per page</option>
+              </select>
+            </div>
+          </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => handleTeacherMark(student.id, 'present')}
-                      disabled={savingId === student.id}
-                      className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
-                        student.today_status === 'present'
-                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
-                          : 'bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:text-emerald-700'
-                      }`}
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      Present
-                    </button>
-                    <button
-                      onClick={() => handleTeacherMark(student.id, 'absent')}
-                      disabled={savingId === student.id}
-                      className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition ${
-                        student.today_status === 'absent'
-                          ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
-                          : 'bg-white text-slate-700 border-slate-200 hover:border-rose-400 hover:text-rose-700'
-                      }`}
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      Absent
-                    </button>
-                  </div>
-                </div>
-              ))}
+          {loading ? (
+            <div className="p-8 text-center text-sm text-slate-500">Loading employees...</div>
+          ) : filtered.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500">
+              No employees match your filters.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                    <th className="py-3 px-4 w-10">
+                      <input
+                        type="checkbox"
+                        checked={allPageSelected}
+                        onChange={toggleSelectAllPage}
+                        className="rounded border-slate-300"
+                      />
+                    </th>
+                    <th className="py-3 px-4">Employee</th>
+                    <th className="py-3 px-4">Department</th>
+                    <th className="py-3 px-4">Attendance Details</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {pageSlice.map((emp, idx) => {
+                    const overLimit = emp.monthly_late_minutes > 30;
+                    const isEditing = editingEmpId === emp.id;
+                    const deptBadgeClass =
+                      DEPT_COLORS[(emp.department || '').length % DEPT_COLORS.length];
+
+                    return (
+                      <Fragment key={emp.id}>
+                        <tr className="hover:bg-slate-50/60 transition">
+                          <td className="py-3.5 px-4">
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(emp.id)}
+                              onChange={() => toggleSelectOne(emp.id)}
+                              className="rounded border-slate-300"
+                            />
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="flex items-center gap-3">
+                              <div className="w-9 h-9 rounded-full bg-indigo-100 text-indigo-700 font-bold text-xs flex items-center justify-center shrink-0">
+                                {emp.name.charAt(0)}
+                              </div>
+                              <div>
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-bold text-slate-900">{emp.name}</span>
+                                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold">
+                                    {emp.employee_code || 'N/A'}
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-slate-500">
+                                  {emp.designation || emp.shift_name || 'Employee'}
+                                </p>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            <span
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold ${deptBadgeClass}`}
+                            >
+                              {emp.department || 'General'}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <div className="space-y-1 text-[11px] text-slate-600">
+                              <div className="flex items-center gap-3 flex-wrap">
+                                <span className="inline-flex items-center gap-1">
+                                  <Clock className="w-3 h-3 text-slate-400" />
+                                  In: <strong>{emp.today_entry_time || '—'}</strong>
+                                </span>
+                                <span>
+                                  Out: <strong>{emp.today_exit_time || '—'}</strong>
+                                </span>
+                                <span>
+                                  Work: <strong>{formatDuration(emp.today_worked_minutes)}</strong>
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full font-semibold ${
+                                    overLimit
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : emp.monthly_late_minutes > 0
+                                      ? 'bg-amber-100 text-amber-700'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  Month Late: {emp.monthly_late_minutes}/30m
+                                </span>
+                                {emp.today_gate_pass_out && (
+                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">
+                                    <DoorOpen className="w-3 h-3" />
+                                    Gate Pass: {emp.today_gate_pass_out}–
+                                    {emp.today_gate_pass_in || '—'} ({emp.today_gate_pass_reason})
+                                  </span>
+                                )}
+                                {emp.today_marked_by_role && (
+                                  <span className="inline-flex items-center gap-1 text-slate-400">
+                                    <Shield className="w-3 h-3" />
+                                    By {emp.today_marked_by_role.toUpperCase()}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            {emp.on_leave_today ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-700">
+                                On Leave
+                              </span>
+                            ) : emp.today_late_minutes > 0 && emp.today_status === 'present' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">
+                                Late (+{emp.today_late_minutes}m)
+                              </span>
+                            ) : emp.today_status === 'present' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">
+                                Present
+                              </span>
+                            ) : emp.today_status === 'half_day' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-purple-100 text-purple-700">
+                                Half Day
+                              </span>
+                            ) : emp.today_status === 'absent' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-100 text-rose-700">
+                                Absent
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-500">
+                                Unmarked
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                onClick={() => setSelectedEmployeeIdOrCode(emp.id)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100 transition"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                Details
+                              </button>
+                              <button
+                                onClick={() => openHREditor(emp)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition ${
+                                  isEditing
+                                    ? 'bg-slate-800 text-white border-slate-800'
+                                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-100'
+                                }`}
+                              >
+                                <Clock className="w-3.5 h-3.5" />
+                                {isEditing ? 'Close' : 'Fill Times'}
+                              </button>
+                              <button
+                                onClick={() => handleHRMark(emp.id, 'present')}
+                                disabled={savingId === emp.id}
+                                title="Mark Present"
+                                className={`p-1.5 rounded-lg border transition ${
+                                  emp.today_status === 'present'
+                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    : 'bg-white text-slate-500 border-slate-200 hover:text-emerald-700 hover:border-emerald-300'
+                                }`}
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                onClick={() => handleHRMark(emp.id, 'absent')}
+                                disabled={savingId === emp.id}
+                                title="Mark Absent"
+                                className={`p-1.5 rounded-lg border transition ${
+                                  emp.today_status === 'absent'
+                                    ? 'bg-rose-600 text-white border-rose-600'
+                                    : 'bg-white text-slate-500 border-slate-200 hover:text-rose-700 hover:border-rose-300'
+                                }`}
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+
+                        {isEditing && (
+                          <tr className="bg-slate-50/80">
+                            <td colSpan={6} className="p-4">
+                              <form
+                                onSubmit={(e) => handleHRSaveDetails(e, emp.id)}
+                                className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3"
+                              >
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                  <div>
+                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                      Entry Time (Morning 09:00 AM)
+                                    </label>
+                                    <input
+                                      type="time"
+                                      value={hrForm.entryTime}
+                                      onChange={(e) =>
+                                        setHrForm({ ...hrForm, entryTime: e.target.value })
+                                      }
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                      Exit Time (Office End 05:30 PM)
+                                    </label>
+                                    <input
+                                      type="time"
+                                      value={hrForm.exitTime}
+                                      onChange={(e) =>
+                                        setHrForm({ ...hrForm, exitTime: e.target.value })
+                                      }
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+                                  <div>
+                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                      Gate Pass Out
+                                    </label>
+                                    <input
+                                      type="time"
+                                      value={hrForm.gatePassOut}
+                                      onChange={(e) =>
+                                        setHrForm({ ...hrForm, gatePassOut: e.target.value })
+                                      }
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                      Gate Pass In
+                                    </label>
+                                    <input
+                                      type="time"
+                                      value={hrForm.gatePassIn}
+                                      onChange={(e) =>
+                                        setHrForm({ ...hrForm, gatePassIn: e.target.value })
+                                      }
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                      Gate Pass Reason
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={hrForm.gatePassReason}
+                                      onChange={(e) =>
+                                        setHrForm({ ...hrForm, gatePassReason: e.target.value })
+                                      }
+                                      placeholder="Bank / personal work..."
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                      Approved By (Personal Name)
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={hrForm.gatePassApprovedBy}
+                                      onChange={(e) =>
+                                        setHrForm({ ...hrForm, gatePassApprovedBy: e.target.value })
+                                      }
+                                      placeholder="Approver name..."
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                                  <div>
+                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                      Override Status
+                                    </label>
+                                    <select
+                                      value={hrForm.status}
+                                      onChange={(e) =>
+                                        setHrForm({ ...hrForm, status: e.target.value })
+                                      }
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                                    >
+                                      <option value="present">Present (Full Day)</option>
+                                      <option value="half_day">Half Day</option>
+                                      <option value="absent">Absent</option>
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                      HR Reason / Note
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={hrForm.note}
+                                      onChange={(e) => setHrForm({ ...hrForm, note: e.target.value })}
+                                      placeholder="Valid reason if overriding..."
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                                    />
+                                  </div>
+                                  <div className="flex justify-end gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingEmpId(null)}
+                                      className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold transition"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      disabled={savingId === emp.id}
+                                      className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold transition disabled:opacity-60"
+                                    >
+                                      {savingId === emp.id ? 'Saving...' : 'Save Record'}
+                                    </button>
+                                  </div>
+                                </div>
+                              </form>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
+
+          <Pagination
+            currentPage={hrPage}
+            totalItems={filtered.length}
+            pageSize={hrPageSize}
+            onPageChange={setHrPage}
+          />
         </div>
       </div>
     );
   }
 
-  // Student View
+  // Employee View
   const today = todayISO();
   const todayRecord = records.find((r) => r.date === today);
-  const lockedByTeacher = todayRecord?.marked_by_role === 'teacher';
+  const lockedAbsentByHR =
+    todayRecord?.marked_by_role === 'hr' && todayRecord?.status === 'absent';
+
+  const previewEntryMins = parseTimeToMins(entryTime);
+  const previewExitMins = parseTimeToMins(exitTime);
+  const previewLate = previewEntryMins !== null ? Math.max(previewEntryMins - 540, 0) : 0;
+  const previewWorked =
+    previewEntryMins !== null && previewExitMins !== null && previewExitMins > previewEntryMins
+      ? previewExitMins - previewEntryMins
+      : null;
+
+  const lateUsed = monthlyLateSummary?.used ?? 0;
+  const lateLimit = monthlyLateSummary?.limit ?? 30;
+  const latePct = Math.min(Math.round((lateUsed / lateLimit) * 100), 100);
 
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">My Attendance</h2>
+        <h2 className="text-xl font-bold text-slate-900">My Attendance &amp; Gate Pass</h2>
         <p className="text-sm text-slate-500">
-          Mark yourself Present for today and review your attendance log
+          Morning Entry (09:00 AM) → Gate Pass (if any) → Exit Time (05:30 PM) · 30 min/month late
+          allowed · &lt;= 4 hrs = Half Day
         </p>
       </div>
 
-      {/* Student Check-In Card */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="space-y-1">
+      {/* Monthly Late Allowance Card */}
+      {monthlyLateSummary && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm space-y-2">
+          <div className="flex items-center justify-between text-xs font-semibold">
+            <span className="text-slate-700">
+              Monthly Late Allowance ({monthlyLateSummary.month})
+            </span>
+            <span className={monthlyLateSummary.exceeded > 0 ? 'text-rose-600' : 'text-slate-700'}>
+              {lateUsed} / {lateLimit} min used (
+              {monthlyLateSummary.exceeded > 0
+                ? `${monthlyLateSummary.exceeded} min over limit`
+                : `${monthlyLateSummary.remaining} min remaining`}
+              )
+            </span>
+          </div>
+          <div className="w-full h-2 rounded-full bg-slate-100 overflow-hidden">
+            <div
+              className={`h-full rounded-full transition-all ${
+                monthlyLateSummary.exceeded > 0
+                  ? 'bg-rose-500'
+                  : lateUsed >= 20
+                  ? 'bg-amber-500'
+                  : 'bg-emerald-500'
+              }`}
+              style={{ width: `${latePct}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Employee Check-In / Gate Pass / Exit Card */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-indigo-600">
               Today ({today})
@@ -263,44 +1192,161 @@ export default function AttendanceView({ user }) {
                 className={`text-xs px-2.5 py-0.5 rounded-full font-semibold ${
                   todayRecord.status === 'present'
                     ? 'bg-emerald-100 text-emerald-700'
+                    : todayRecord.status === 'half_day'
+                    ? 'bg-amber-100 text-amber-700'
                     : 'bg-rose-100 text-rose-700'
                 }`}
               >
-                {todayRecord.status.toUpperCase()}
+                {todayRecord.status.replace('_', ' ').toUpperCase()}
               </span>
             )}
           </div>
-          <p className="text-sm font-semibold text-slate-900">
-            {lockedByTeacher
-              ? `Finalized as ${todayRecord.status} by Teacher`
-              : todayRecord?.status === 'present'
-              ? 'You have checked in as Present today'
-              : 'You have not marked Present yet today'}
-          </p>
-          <p className="text-xs text-slate-500">
-            Students can only mark Present. Absence or overrides are managed by your teacher.
-          </p>
+          {lockedAbsentByHR && (
+            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-100 text-slate-600 text-xs font-semibold">
+              <Lock className="w-3.5 h-3.5" />
+              Marked Absent by HR
+            </div>
+          )}
         </div>
 
-        {lockedByTeacher ? (
-          <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-xs font-semibold">
-            <Lock className="w-4 h-4" />
-            Teacher Finalized
-          </div>
-        ) : todayRecord?.status === 'present' ? (
-          <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-semibold border border-emerald-200">
-            <UserCheck className="w-4 h-4" />
-            Present Today
-          </div>
-        ) : (
-          <button
-            onClick={handleStudentMarkPresent}
-            disabled={savingId === 'self'}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition disabled:opacity-60"
-          >
-            <Check className="w-4 h-4" />
-            {savingId === 'self' ? 'Marking...' : 'Mark Present'}
-          </button>
+        {!lockedAbsentByHR && (
+          <form onSubmit={handleEmployeeTimeSubmit} className="space-y-4">
+            {/* 1. Morning Entry */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                1. Morning Entry Time (Shift 09:00 AM — marks Present)
+              </label>
+              <input
+                type="time"
+                required
+                value={entryTime}
+                onChange={(e) => setEntryTime(e.target.value)}
+                className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+
+            {/* 2. Gate Pass */}
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <p className="text-xs font-semibold text-slate-600">
+                2. Gate Pass (fill only if stepping out during office hours)
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Gate Pass Out
+                  </label>
+                  <input
+                    type="time"
+                    value={gatePassOut}
+                    onChange={(e) => setGatePassOut(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Gate Pass In
+                  </label>
+                  <input
+                    type="time"
+                    value={gatePassIn}
+                    onChange={(e) => setGatePassIn(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Gate Pass Reason
+                  </label>
+                  <input
+                    type="text"
+                    value={gatePassReason}
+                    onChange={(e) => setGatePassReason(e.target.value)}
+                    placeholder="Urgent / personal work..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                    Approved By (Personal Name)
+                  </label>
+                  <input
+                    type="text"
+                    value={gatePassApprovedBy}
+                    onChange={(e) => setGatePassApprovedBy(e.target.value)}
+                    placeholder="Manager / HR name..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Exit Time */}
+            <div className="pt-2 border-t border-slate-100">
+              <label className="block text-xs font-semibold text-slate-600 mb-1">
+                3. Exit Time (fill when office time completes — 05:30 PM)
+              </label>
+              <input
+                type="time"
+                value={exitTime}
+                onChange={(e) => setExitTime(e.target.value)}
+                className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap gap-3 text-xs">
+                {previewLate > 0 && (
+                  <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+                    <AlertCircle className="w-3.5 h-3.5" />
+                    {previewLate} min late (marked down &amp; HR notified)
+                  </span>
+                )}
+                {previewWorked !== null && (
+                  <span
+                    className={`inline-flex items-center gap-1 font-medium ${
+                      previewWorked <= 240 ? 'text-amber-700' : 'text-emerald-700'
+                    }`}
+                  >
+                    <Clock className="w-3.5 h-3.5" />
+                    Worked: {formatDuration(previewWorked)}
+                    {previewWorked <= 240 ? ' (<= 4 hrs → Half Day)' : ''}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEntryTime(todayRecord?.entry_time || currentHHMM());
+                    setExitTime(todayRecord?.exit_time || '');
+                    setGatePassOut(todayRecord?.gate_pass_out || '');
+                    setGatePassIn(todayRecord?.gate_pass_in || '');
+                    setGatePassReason(todayRecord?.gate_pass_reason || '');
+                    setGatePassApprovedBy(todayRecord?.gate_pass_approved_by || '');
+                    setError('');
+                    setMessage('');
+                  }}
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"
+                >
+                  <X className="w-4 h-4" />
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingId === 'self'}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition disabled:opacity-60"
+                >
+                  <Check className="w-4 h-4" />
+                  {savingId === 'self'
+                    ? 'Saving...'
+                    : todayRecord?.entry_time
+                    ? 'Save / Update Record'
+                    : 'Submit Entry'}
+                </button>
+              </div>
+            </div>
+          </form>
         )}
       </div>
 
@@ -315,37 +1361,106 @@ export default function AttendanceView({ user }) {
         </div>
       )}
 
-      {/* History List */}
+      {/* Employee Attendance & Leave Calendar */}
+      <AttendanceCalendar
+        records={records}
+        approvedLeaves={approvedLeaves}
+        month={calendarMonth}
+        onMonthChange={setCalendarMonth}
+      />
+
+      {/* History Table (10 per page) */}
       <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-        <div className="px-5 py-3.5 border-b border-slate-100">
-          <h3 className="text-sm font-bold text-slate-900">Attendance History</h3>
+        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900">Attendance History Table</h3>
+          <span className="text-xs text-slate-500">{records.length} records</span>
         </div>
         {loading ? (
           <div className="p-8 text-center text-sm text-slate-500">Loading history...</div>
         ) : records.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">No attendance records yet.</div>
         ) : (
-          <div className="divide-y divide-slate-100">
-            {records.map((rec) => (
-              <div key={rec.id} className="px-5 py-3.5 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{rec.date}</p>
-                  <p className="text-xs text-slate-500">
-                    Marked by {rec.marked_by_role === 'teacher' ? `Teacher (${rec.marked_by_name})` : 'Self'}
-                  </p>
-                </div>
-                <span
-                  className={`px-3 py-1 rounded-full text-xs font-semibold ${
-                    rec.status === 'present'
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : 'bg-rose-100 text-rose-700'
-                  }`}
-                >
-                  {rec.status === 'present' ? 'Present' : 'Absent'}
-                </span>
-              </div>
-            ))}
-          </div>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4">Entry / Exit</th>
+                    <th className="py-3 px-4">Worked</th>
+                    <th className="py-3 px-4">Gate Pass</th>
+                    <th className="py-3 px-4">Late</th>
+                    <th className="py-3 px-4">Marked By</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {records.slice((empPage - 1) * 10, empPage * 10).map((rec) => (
+                    <tr key={rec.id} className="hover:bg-slate-50/60">
+                      <td className="py-3 px-4 font-semibold text-slate-900 whitespace-nowrap">
+                        {rec.date}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                            rec.status === 'present'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : rec.status === 'half_day'
+                              ? 'bg-amber-100 text-amber-700'
+                              : 'bg-rose-100 text-rose-700'
+                          }`}
+                        >
+                          {rec.status === 'present'
+                            ? 'Present'
+                            : rec.status === 'half_day'
+                            ? 'Half Day'
+                            : 'Absent'}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
+                        {rec.entry_time || '—'} → {rec.exit_time || '—'}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                        {formatDuration(rec.worked_minutes)}
+                      </td>
+                      <td className="py-3 px-4 text-slate-600 max-w-[200px]">
+                        {rec.gate_pass_out ? (
+                          <div className="text-[11px] text-indigo-700">
+                            <div className="font-semibold">
+                              {rec.gate_pass_out}–{rec.gate_pass_in || '—'}
+                            </div>
+                            <div className="truncate" title={rec.gate_pass_reason}>
+                              {rec.gate_pass_reason} ({rec.gate_pass_approved_by})
+                            </div>
+                          </div>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        {rec.late_minutes > 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-700 font-semibold text-[11px]">
+                            +{rec.late_minutes}m
+                          </span>
+                        ) : (
+                          '0m'
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
+                        {rec.marked_by_role === 'hr' ? `HR (${rec.marked_by_name})` : 'Self'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              currentPage={empPage}
+              totalItems={records.length}
+              pageSize={10}
+              onPageChange={setEmpPage}
+            />
+          </>
         )}
       </div>
     </div>
