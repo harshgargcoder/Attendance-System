@@ -2,6 +2,7 @@ package com.attendflow.app;
 
 import android.os.Bundle;
 import android.view.View;
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -19,5 +20,25 @@ public class MainActivity extends BridgeActivity {
                 return WindowInsetsCompat.CONSUMED;
             });
         }
+
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (getBridge() != null && getBridge().getWebView() != null) {
+                    getBridge().getWebView().evaluateJavascript(
+                        "(function(){ return window.__hramsHandleBack ? window.__hramsHandleBack() : false; })()",
+                        value -> {
+                            if ("false".equals(value)) {
+                                setEnabled(false);
+                                finish();
+                            }
+                        }
+                    );
+                } else {
+                    setEnabled(false);
+                    finish();
+                }
+            }
+        });
     }
 }

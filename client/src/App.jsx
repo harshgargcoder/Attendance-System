@@ -128,85 +128,92 @@ export default function App() {
     }
   }, [activeTab]);
 
-  // Global Back Button Handler (prevents accidental app exit on Android/iOS & browser)
-  useEffect(() => {
-    window.history.pushState({ hramsGuard: true }, '');
-
-    const handlePopState = () => {
-      if (profileModalTab) {
-        setProfileModalTab(null);
-        window.history.pushState({ hramsGuard: true }, '');
-        return;
-      }
-      if (showCustomizeMenu) {
-        setShowCustomizeMenu(false);
-        window.history.pushState({ hramsGuard: true }, '');
-        return;
-      }
-      if (mobileProfileOpen) {
-        setMobileProfileOpen(false);
-        window.history.pushState({ hramsGuard: true }, '');
-        return;
-      }
-      if (mobileMenuOpen) {
-        setMobileMenuOpen(false);
-        window.history.pushState({ hramsGuard: true }, '');
-        return;
-      }
-      if (notifOpen) {
-        setNotifOpen(false);
-        window.history.pushState({ hramsGuard: true }, '');
-        return;
-      }
-
-      if (
-        sessionStorage.getItem('hrams_selected_emp_att') ||
-        sessionStorage.getItem('hrams_selected_emp_mgmt')
-      ) {
-        sessionStorage.removeItem('hrams_selected_emp_att');
-        sessionStorage.removeItem('hrams_selected_emp_mgmt');
-        setNavSelectedEmp(null);
-        window.dispatchEvent(new Event('hrams:clear-emp'));
-        window.history.pushState({ hramsGuard: true }, '');
-        return;
-      }
-
-      const hist = tabHistoryRef.current;
-      if (hist.length > 1) {
-        hist.pop();
-        const prevTab = hist[hist.length - 1] || 'dashboard';
-        setActiveTab(prevTab);
-        window.history.pushState({ hramsGuard: true }, '');
-        return;
-      }
-
-      if (activeTab !== 'dashboard') {
-        setActiveTab('dashboard');
-        window.history.pushState({ hramsGuard: true }, '');
-        return;
-      }
-
-      const nowMs = Date.now();
-      if (nowMs - lastBackTimeRef.current < 2000) {
-        // Allow app exit on second back press within 2s
-        return;
-      }
-      lastBackTimeRef.current = nowMs;
-      setExitToast(true);
-      setTimeout(() => setExitToast(false), 2000);
-      window.history.pushState({ hramsGuard: true }, '');
-    };
-
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
-  }, [
+  const backStateRef = useRef({});
+  backStateRef.current = {
     profileModalTab,
     showCustomizeMenu,
     mobileProfileOpen,
     mobileMenuOpen,
     notifOpen,
     activeTab,
-  ]);
+  };
+
+  // Shared Back handler for both Native Android Back Button and Browser popstate
+  const handleAppBack = () => {
+    const s = backStateRef.current;
+    if (s.profileModalTab) {
+      setProfileModalTab(null);
+      return true;
+    }
+    if (s.showCustomizeMenu) {
+      setShowCustomizeMenu(false);
+      return true;
+    }
+    if (s.mobileProfileOpen) {
+      setMobileProfileOpen(false);
+      return true;
+    }
+    if (s.mobileMenuOpen) {
+      setMobileMenuOpen(false);
+      return true;
+    }
+    if (s.notifOpen) {
+      setNotifOpen(false);
+      return true;
+    }
+
+    if (
+      sessionStorage.getItem('hrams_selected_emp_att') ||
+      sessionStorage.getItem('hrams_selected_emp_mgmt')
+    ) {
+      sessionStorage.removeItem('hrams_selected_emp_att');
+      sessionStorage.removeItem('hrams_selected_emp_mgmt');
+      setNavSelectedEmp(null);
+      window.dispatchEvent(new Event('hrams:clear-emp'));
+      return true;
+    }
+
+    const hist = tabHistoryRef.current;
+    if (hist.length > 1) {
+      hist.pop();
+      const prevTab = hist[hist.length - 1] || 'dashboard';
+      setActiveTab(prevTab);
+      return true;
+    }
+
+    if (s.activeTab !== 'dashboard') {
+      setActiveTab('dashboard');
+      return true;
+    }
+
+    const nowMs = Date.now();
+    if (nowMs - lastBackTimeRef.current < 2000) {
+      return false; // Allow app exit on second back press within 2s
+    }
+    lastBackTimeRef.current = nowMs;
+    setExitToast(true);
+    setTimeout(() => setExitToast(false), 2000);
+    return true;
+  };
+
+  // Global Back Button Handler (Native Android bridge + Browser popstate)
+  useEffect(() => {
+    window.__hramsHandleBack = handleAppBack;
+    window.history.pushState({ hramsGuard: true }, '');
+
+    const handlePopState = () => {
+      const handled = handleAppBack();
+      if (handled) {
+        window.history.pushState({ hramsGuard: true }, '');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      delete window.__hramsHandleBack;
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);
