@@ -33,6 +33,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 export default function AttendanceCalendar({
   records = [],
   approvedLeaves = [],
+  birthdays = [],
   month,
   onMonthChange,
 }) {
@@ -63,6 +64,19 @@ export default function AttendanceCalendar({
     return map;
   }, [approvedLeaves]);
 
+  const birthdayMap = useMemo(() => {
+    const map = new Map();
+    for (const b of birthdays) {
+      if (!b.date_of_birth) continue;
+      const mmdd = String(b.date_of_birth).slice(5, 10);
+      if (!mmdd) continue;
+      const list = map.get(mmdd) || [];
+      list.push(b);
+      map.set(mmdd, list);
+    }
+    return map;
+  }, [birthdays]);
+
   const calendarCells = useMemo(() => {
     const firstDay = new Date(yearNum, monthNum - 1, 1);
     const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
@@ -79,10 +93,11 @@ export default function AttendanceCalendar({
         date: iso,
         record: recordMap.get(iso) || null,
         leave: leaveMap.get(iso) || null,
+        birthdays: birthdayMap.get(iso.slice(5, 10)) || [],
       });
     }
     return cells;
-  }, [yearNum, monthNum, recordMap, leaveMap]);
+  }, [yearNum, monthNum, recordMap, leaveMap, birthdayMap]);
 
   const shiftMonth = (delta) => {
     if (!onMonthChange) return;
@@ -168,6 +183,7 @@ export default function AttendanceCalendar({
           }
           const rec = cell.record;
           const lv = cell.leave;
+          const bdays = cell.birthdays || [];
           const isSelected = selectedDate === cell.date;
           const statusStyle = rec
             ? rec.status === 'present'
@@ -177,6 +193,8 @@ export default function AttendanceCalendar({
               : 'bg-rose-50 border-rose-200 text-rose-900 hover:border-rose-400'
             : lv
             ? 'bg-indigo-50 border-indigo-200 text-indigo-900 hover:border-indigo-400'
+            : bdays.length > 0
+            ? 'bg-pink-50/70 border-pink-200 text-pink-900 hover:border-pink-400'
             : 'bg-slate-50 border-slate-100 text-slate-500 hover:border-slate-300';
 
           return (
@@ -204,6 +222,10 @@ export default function AttendanceCalendar({
                   >
                     {lv.status === 'pending' ? 'Req' : 'Leave'}
                   </span>
+                ) : bdays.length > 0 ? (
+                  <span className="text-[9px] px-1 rounded bg-pink-200/80 text-pink-900 font-bold">
+                    🎂
+                  </span>
                 ) : null}
               </div>
               {rec ? (
@@ -222,6 +244,10 @@ export default function AttendanceCalendar({
                 >
                   {lv.status === 'pending' ? 'Leave Req' : 'On Leave'}
                 </div>
+              ) : bdays.length > 0 ? (
+                <div className="text-[10px] font-semibold truncate w-full text-pink-700">
+                  {bdays[0].name.split(' ')[0]}&apos;s Bday
+                </div>
               ) : (
                 <div className="text-[10px] text-slate-300">—</div>
               )}
@@ -235,7 +261,15 @@ export default function AttendanceCalendar({
         <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1.5">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="font-bold text-slate-900">{selectedDate}</span>
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(birthdayMap.get(selectedDate.slice(5, 10)) || []).map((b) => (
+                <span
+                  key={b.id}
+                  className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-pink-100 text-pink-700"
+                >
+                  🎂 {b.name}&apos;s Birthday
+                </span>
+              ))}
               {selectedLeave && (
                 <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-700">
                   APPROVED LEAVE

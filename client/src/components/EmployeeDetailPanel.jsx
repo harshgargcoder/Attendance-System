@@ -44,6 +44,7 @@ function formatDuration(mins) {
 export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
   const [month, setMonth] = useState(currentMonthISO());
   const [data, setData] = useState(null);
+  const [birthdays, setBirthdays] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [detailPage, setDetailPage] = useState(1);
@@ -74,10 +75,13 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
   const loadDetails = () => {
     setLoading(true);
     setError('');
-    return api
-      .getEmployeeDetails(employeeIdOrCode, month)
-      .then((res) => {
+    return Promise.all([
+      api.getEmployeeDetails(employeeIdOrCode, month),
+      api.getHolidays().catch(() => ({ birthdays: [] })),
+    ])
+      .then(([res, holRes]) => {
         setData(res);
+        setBirthdays(holRes.birthdays || []);
         if (res?.employee?.shift_name) {
           setMarkShift(res.employee.shift_name);
         }
@@ -533,6 +537,7 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                 onMonthChange={setMonth}
                 records={data.attendanceRecords}
                 approvedLeaves={data.leaveRequests.filter((l) => l.status !== 'rejected')}
+                birthdays={birthdays}
               />
 
               {/* Attendance Records Table */}

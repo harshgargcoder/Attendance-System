@@ -69,6 +69,7 @@ export default function AttendanceView({
   const [employees, setEmployees] = useState([]);
   const [records, setRecords] = useState([]);
   const [approvedLeaves, setApprovedLeaves] = useState([]);
+  const [birthdays, setBirthdays] = useState([]);
   const [monthlyLateSummary, setMonthlyLateSummary] = useState(null);
 
   // HR filters & pagination
@@ -140,10 +141,14 @@ export default function AttendanceView({
         setEmployees(data.employees || []);
         setSelectedIds([]);
       } else {
-        const data = await api.getAttendance();
+        const [data, holRes] = await Promise.all([
+          api.getAttendance(),
+          api.getHolidays().catch(() => ({ birthdays: [] })),
+        ]);
         const recs = data.records || [];
         setRecords(recs);
         setApprovedLeaves(data.approvedLeaves || []);
+        setBirthdays(holRes.birthdays || []);
         setMonthlyLateSummary(data.monthlyLateSummary || null);
         const todayRec = recs.find((r) => r.date === todayISO());
         if (todayRec) {
@@ -1441,6 +1446,7 @@ export default function AttendanceView({
       <AttendanceCalendar
         records={records}
         approvedLeaves={approvedLeaves}
+        birthdays={birthdays}
         month={calendarMonth}
         onMonthChange={setCalendarMonth}
       />

@@ -26,6 +26,7 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export default function HolidayCalendarView() {
   const [holidays, setHolidays] = useState([]);
+  const [birthdays, setBirthdays] = useState([]);
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('all');
@@ -51,6 +52,7 @@ export default function HolidayCalendarView() {
     try {
       const [hRes, dRes] = await Promise.all([api.getHolidays(), api.getDashboardStats(30)]);
       setHolidays(hRes.holidays || []);
+      setBirthdays(hRes.birthdays || []);
       setEvents(dRes.operations?.upcomingEvents || []);
     } catch (err) {
       setError(err.message);
@@ -121,6 +123,18 @@ export default function HolidayCalendarView() {
   // Mini Calendar computation
   const [calYear, calMon] = calMonth.split('-').map(Number);
   const holidayDateSet = useMemo(() => new Set(holidays.map((h) => h.date)), [holidays]);
+  const birthdayMap = useMemo(() => {
+    const map = new Map();
+    for (const b of birthdays) {
+      if (!b.date_of_birth) continue;
+      const mmdd = String(b.date_of_birth).slice(5, 10);
+      if (!mmdd) continue;
+      const list = map.get(mmdd) || [];
+      list.push(b);
+      map.set(mmdd, list);
+    }
+    return map;
+  }, [birthdays]);
   const todayStr = new Date().toISOString().slice(0, 10);
 
   const calCells = useMemo(() => {
@@ -484,21 +498,44 @@ export default function HolidayCalendarView() {
                 if (!c) return <div key={`e-${idx}`} className="h-8" />;
                 const isToday = c.date === todayStr;
                 const isHoliday = holidayDateSet.has(c.date);
+                const dayBirthdays = birthdayMap.get(c.date.slice(5, 10)) || [];
+                const isBirthday = dayBirthdays.length > 0;
+                const tip = [
+                  isHoliday ? 'Holiday' : '',
+                  ...dayBirthdays.map((b) => `🎂 ${b.name}'s Birthday`),
+                ]
+                  .filter(Boolean)
+                  .join(' · ');
                 return (
                   <div
                     key={c.date}
-                    className={`h-8 rounded-lg flex items-center justify-center font-semibold ${
+                    title={tip || undefined}
+                    className={`h-8 rounded-lg flex items-center justify-center font-semibold relative ${
                       isToday
                         ? 'bg-indigo-600 text-white font-bold'
                         : isHoliday
                         ? 'bg-indigo-100 text-indigo-800 font-bold'
+                        : isBirthday
+                        ? 'bg-rose-100 text-rose-700 font-bold'
                         : 'text-slate-700 hover:bg-slate-50'
                     }`}
                   >
                     {c.day}
+                    {isBirthday && (
+                      <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-rose-500" />
+                    )}
                   </div>
                 );
               })}
+            </div>
+            <div className="flex items-center gap-3 pt-2 border-t border-slate-100 text-[10px] text-slate-500 font-semibold">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded bg-indigo-100 inline-block" /> Holiday
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded bg-rose-100 border border-rose-300 inline-block" />{' '}
+                Birthday
+              </span>
             </div>
           </div>
 

@@ -1822,7 +1822,13 @@ app.put('/api/settings', requireAuth(pool), requireHR, async (req, res) => {
 app.get('/api/holidays', requireAuth(pool), async (_req, res) => {
   try {
     const [holidays] = await pool.query('SELECT * FROM holidays ORDER BY date ASC');
-    res.json({ holidays });
+    const [birthdays] = await pool.query(
+      `SELECT id, name, employee_code, department, date_of_birth
+       FROM users
+       WHERE role = 'employee' AND date_of_birth IS NOT NULL
+       ORDER BY name ASC`
+    );
+    res.json({ holidays, birthdays });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
