@@ -16,6 +16,22 @@ CREATE TABLE IF NOT EXISTS users (
   joining_date DATE NULL,
   date_of_birth DATE NULL,
   reporting_to INT NULL,
+  category ENUM('S', 'W') NOT NULL DEFAULT 'S',
+  father_name VARCHAR(120) DEFAULT '',
+  working_experience VARCHAR(80) DEFAULT '',
+  skill_level VARCHAR(80) DEFAULT '',
+  qualification VARCHAR(120) DEFAULT '',
+  address VARCHAR(255) DEFAULT '',
+  bank_details VARCHAR(160) DEFAULT '',
+  salary DECIMAL(10,2) NOT NULL DEFAULT 0,
+  nationality VARCHAR(80) DEFAULT 'Indian',
+  gender VARCHAR(20) DEFAULT '',
+  marital_status VARCHAR(30) DEFAULT '',
+  document_1 VARCHAR(255) NULL,
+  document_2 VARCHAR(255) NULL,
+  last_increment_date DATE NULL,
+  last_increment_pct DECIMAL(5,2) NULL,
+  left_date DATE NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_users_reporting_to FOREIGN KEY (reporting_to) REFERENCES users(id) ON DELETE SET NULL
 );
@@ -164,4 +180,16 @@ CREATE TABLE IF NOT EXISTS permission_requests (
   CONSTRAINT fk_perm_employee FOREIGN KEY (employee_id) REFERENCES users(id) ON DELETE CASCADE,
   CONSTRAINT fk_perm_tl FOREIGN KEY (team_leader_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_perm_decider FOREIGN KEY (decision_by) REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS salary_increments (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  employee_id INT NOT NULL,
+  old_salary DECIMAL(10,2) NOT NULL,
+  increment_pct DECIMAL(5,2) NOT NULL,
+  new_salary DECIMAL(10,2) NOT NULL,
+  applied_by INT NULL,
+  applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_inc_employee FOREIGN KEY (employee_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_inc_hr FOREIGN KEY (applied_by) REFERENCES users(id) ON DELETE SET NULL
 );

@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { api, getApiBaseUrl, getToken } from '../api';
 import HROperationsSections from './HROperationsSections';
+import HRAnalyticsSection from './HRAnalyticsSection';
 import { formatOvertimeLabel } from '../utils/overtime';
 import { shareOrDownloadFile, exportPdfTable } from '../utils/exportFile';
 
@@ -200,6 +201,45 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
     });
   };
 
+  const handleDashPunch = async (kind) => {
+    setMarking(true);
+    setFeedback('');
+    try {
+      const payload =
+        kind === 'in'
+          ? { entryTime }
+          : {
+              exitTime,
+              overtimeFrom: overtimeFrom || undefined,
+              overtimeTo: overtimeTo || undefined,
+            };
+      const res = await api.markAttendance(payload);
+      const rec = res.record;
+      if (kind === 'in') {
+        setFeedback(
+          rec.late_minutes > 0
+            ? `Punch In (${rec.entry_time}) recorded (${rec.late_minutes} min late). Marked down & HR notified.`
+            : `Punch In (${rec.entry_time}) recorded!`
+        );
+      } else if (rec.status === 'absent') {
+        setFeedback(
+          `Punch Out (${rec.exit_time}) recorded. Worked ${formatDuration(rec.worked_minutes)} (< 4 hrs without gate pass) — marked as Absent.`
+        );
+      } else if (rec.status === 'half_day') {
+        setFeedback(
+          `Punch Out (${rec.exit_time}) recorded. Worked ${formatDuration(rec.worked_minutes)} (< 8h 30m) — marked as Half Day.`
+        );
+      } else {
+        setFeedback(`Punch Out (${rec.exit_time}) recorded!`);
+      }
+      await loadStats();
+    } catch (err) {
+      setFeedback(err.message);
+    } finally {
+      setMarking(false);
+    }
+  };
+
   const handleEmployeeTimeSubmit = async (e) => {
     e.preventDefault();
     setMarking(true);
@@ -212,9 +252,13 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
         overtimeTo: overtimeTo || undefined,
       });
       const rec = res.record;
-      if (rec.status === 'half_day') {
+      if (rec.status === 'absent') {
         setFeedback(
-          `Exit logged (${rec.exit_time}). Worked ${formatDuration(rec.worked_minutes)} (<= 4 hrs) — marked as Half Day.`
+          `Exit logged (${rec.exit_time}). Worked ${formatDuration(rec.worked_minutes)} (< 4 hrs without gate pass) — marked as Absent.`
+        );
+      } else if (rec.status === 'half_day') {
+        setFeedback(
+          `Exit logged (${rec.exit_time}). Worked ${formatDuration(rec.worked_minutes)} (< 8h 30m) — marked as Half Day.`
         );
       } else if (rec.late_minutes > 0) {
         setFeedback(
@@ -397,66 +441,95 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
             </div>
           </div>
 
-          {!(summary.todayMarkedByRole === 'hr' && summary.todayStatus === 'absent') && (
-            <div className="space-y-3 pt-1">
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-                <div>
-                  <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
-                    Entry Time
-                  </label>
-                  <input
-                    type="time"
-                    required
-                    value={entryTime}
-                    onChange={(e) => setEntryTime(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
-                  />
+          {!(summary.todayMarkedByRole === 'hr' && summary.todayStatus === 'absent') && (() => {
+            const nowDt = new Date();
+            const past10AM = nowDt.getHours() >= 10;
+            const past630PM = nowDt.getHours() > 18 || (nowDt.getHours() === 18 && nowDt.getMinutes() >= 30);
+            const hasPunchedIn = Boolean(summary.todayEntryTime);
+            const hasPunchedOut = Boolean(summary.todayExitTime);
+
+            return (
+              <div className="space-y-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
+                      Punch In (09:00 – 10:00 AM)
+                    </label>
+                    <input
+                      type="time"
+                      disabled={hasPunchedIn || past10AM}
+                      value={hasPunchedIn ? summary.todayEntryTime : entryTime}
+                      onChange={(e) => setEntryTime(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none disabled:bg-white/70 disabled:text-slate-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
+                      Punch Out (05:30 – 06:30 PM)
+                    </label>
+                    <input
+                      type="time"
+                      disabled={!hasPunchedIn || hasPunchedOut || past630PM}
+                      value={hasPunchedOut ? summary.todayExitTime : hasPunchedIn ? exitTime : ''}
+                      onChange={(e) => setExitTime(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none disabled:bg-white/70 disabled:text-slate-400"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
+                      Overtime From (optional)
+                    </label>
+                    <input
+                      type="time"
+                      value={overtimeFrom}
+                      onChange={(e) => setOvertimeFrom(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
+                      Overtime To (optional)
+                    </label>
+                    <input
+                      type="time"
+                      value={overtimeTo}
+                      onChange={(e) => setOvertimeTo(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {!hasPunchedIn && !past10AM && (
+                      <button
+                        type="button"
+                        disabled={marking}
+                        onClick={() => handleDashPunch('in')}
+                        className="flex-1 px-3 py-2.5 bg-emerald-500 hover:bg-emerald-400 text-white font-semibold text-xs rounded-xl transition shadow-sm disabled:opacity-60"
+                      >
+                        {marking ? '...' : 'Punch In'}
+                      </button>
+                    )}
+                    {!hasPunchedOut && !past630PM && (
+                      <button
+                        type="button"
+                        disabled={marking || !hasPunchedIn || !exitTime}
+                        onClick={() => handleDashPunch('out')}
+                        className="flex-1 px-3 py-2.5 bg-white text-indigo-700 font-semibold text-xs rounded-xl hover:bg-indigo-50 transition shadow-sm disabled:opacity-50"
+                      >
+                        {marking ? '...' : 'Punch Out'}
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
-                    Exit Time (when leaving)
-                  </label>
-                  <input
-                    type="time"
-                    value={exitTime}
-                    onChange={(e) => setExitTime(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
-                    Overtime From (optional)
-                  </label>
-                  <input
-                    type="time"
-                    value={overtimeFrom}
-                    onChange={(e) => setOvertimeFrom(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
-                    Overtime To (optional)
-                  </label>
-                  <input
-                    type="time"
-                    value={overtimeTo}
-                    onChange={(e) => setOvertimeTo(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={marking}
-                  className="px-4 py-2.5 bg-white text-indigo-700 font-semibold text-sm rounded-xl hover:bg-indigo-50 transition shadow-sm disabled:opacity-60"
-                >
-                  {marking
-                    ? 'Saving...'
-                    : summary.todayEntryTime
-                    ? 'Update / Log Exit'
-                    : 'Submit Entry'}
-                </button>
-              </div>
+                {!hasPunchedIn && past10AM && (
+                  <p className="text-[11px] text-amber-200 font-medium">
+                    Punch In closed at 10:00 AM — contact HR to add Punch In before Punch Out.
+                  </p>
+                )}
+                {hasPunchedIn && !hasPunchedOut && past630PM && (
+                  <p className="text-[11px] text-amber-200 font-medium">
+                    Punch Out closed at 06:30 PM — inform HR tomorrow to add your exit time.
+                  </p>
+                )}
               {(summary.todayOvertimeMinutes > 0 || summary.monthlyOvertimeMinutes > 0) && (
                 <div className="flex flex-wrap items-center gap-2 text-xs text-indigo-100">
                   {summary.todayOvertimeMinutes > 0 && (
@@ -470,8 +543,9 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
                   </span>
                 </div>
               )}
-            </div>
-          )}
+              </div>
+            );
+          })()}
         </form>
       )}
 
@@ -942,45 +1016,18 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
         </div>
       )}
 
-      {/* HR Employee-Wise Bar Chart */}
-      {isHR && employeeRates.length > 0 && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
-          <div className="mb-4">
-            <h3 className="text-sm font-bold text-slate-900">Employee Attendance Rate (%)</h3>
-            <p className="text-xs text-slate-500">
-              Individual attendance percentage across all recorded workdays
-            </p>
-          </div>
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={employeeRates} margin={{ top: 5, right: 10, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#64748b' }} />
-                <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#64748b' }} />
-                <Tooltip
-                  formatter={(value) => [`${value}%`, 'Attendance Rate']}
-                  contentStyle={{
-                    borderRadius: '12px',
-                    border: '1px solid #e2e8f0',
-                    fontSize: '12px',
-                  }}
-                />
-                <Bar dataKey="rate" name="Attendance %" fill="#4f46e5" radius={[8, 8, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
-      )}
-
-      {/* HR Operational Sections (Step 2) */}
+      {/* HR Operational Sections */}
       {isHR && (
-        <HROperationsSections
-          operations={stats.operations}
-          currentMonth={stats.currentMonth}
-          onNavigate={onNavigate}
-          onRefresh={loadStats}
-          onSelectEmployee={onSelectEmployee}
-        />
+        <>
+          <HRAnalyticsSection onSelectEmployee={onSelectEmployee} onNavigate={onNavigate} />
+          <HROperationsSections
+            operations={stats.operations}
+            currentMonth={stats.currentMonth}
+            onNavigate={onNavigate}
+            onRefresh={loadStats}
+            onSelectEmployee={onSelectEmployee}
+          />
+        </>
       )}
 
       {/* In-App Report Preview Modal (prevents mobile WebView exit on Back) */}

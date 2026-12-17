@@ -8,6 +8,17 @@ function formatDuration(mins) {
   return `${h}h ${m}m`;
 }
 
+function format12Hour(hhmm) {
+  if (!hhmm || typeof hhmm !== 'string') return '';
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
+  const period = h >= 12 ? 'PM' : 'AM';
+  const hour12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(hour12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+}
+
 function expandLeaveDates(startStr, endStr) {
   const dates = [];
   if (!startStr || !endStr) return dates;
@@ -179,16 +190,29 @@ export default function AttendanceCalendar({
 
         {calendarCells.map((cell, idx) => {
           if (!cell) {
-            return <div key={`empty-${idx}`} className="h-14 sm:h-16 rounded-xl bg-slate-50/40" />;
+            return <div key={`empty-${idx}`} className="min-h-[4.25rem] sm:min-h-[4.75rem] rounded-xl bg-slate-50/40" />;
           }
           const rec = cell.record;
           const lv = cell.leave;
           const bdays = cell.birthdays || [];
           const isSelected = selectedDate === cell.date;
+          const effectiveWorked =
+            rec?.worked_minutes != null
+              ? rec.worked_minutes + Math.min(Number(rec.late_minutes || 0), 30)
+              : null;
+          const effectiveStatus = rec
+            ? rec.status === 'absent'
+              ? 'absent'
+              : rec.worked_minutes != null && rec.worked_minutes <= 240 && !rec.gate_pass_out
+                ? 'absent'
+                : effectiveWorked != null && rec.worked_minutes > 240 && effectiveWorked < 510
+                  ? 'half_day'
+                  : rec.status
+            : null;
           const statusStyle = rec
-            ? rec.status === 'present'
+            ? effectiveStatus === 'present'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900 hover:border-emerald-400'
-              : rec.status === 'half_day'
+              : effectiveStatus === 'half_day'
               ? 'bg-amber-50 border-amber-200 text-amber-900 hover:border-amber-400'
               : 'bg-rose-50 border-rose-200 text-rose-900 hover:border-rose-400'
             : lv
@@ -202,7 +226,7 @@ export default function AttendanceCalendar({
               key={cell.date}
               type="button"
               onClick={() => setSelectedDate(isSelected ? null : cell.date)}
-              className={`h-14 sm:h-16 rounded-xl border p-1.5 flex flex-col justify-between text-left transition ${statusStyle} ${
+              className={`min-h-[4.25rem] sm:min-h-[4.75rem] rounded-xl border p-1.5 flex flex-col justify-between text-left transition ${statusStyle} ${
                 isSelected ? 'ring-2 ring-indigo-500' : ''
               }`}
             >
@@ -229,12 +253,32 @@ export default function AttendanceCalendar({
                 ) : null}
               </div>
               {rec ? (
-                <div className="text-[10px] font-semibold truncate w-full">
-                  {rec.status === 'present'
-                    ? rec.entry_time || 'Present'
-                    : rec.status === 'half_day'
-                    ? 'Half Day'
-                    : 'Absent'}
+                <div className="text-[9px] sm:text-[10px] font-semibold leading-tight w-full space-y-0.5">
+                  {effectiveStatus === 'absent' ? (
+                    <div className="truncate">Absent</div>
+                  ) : (
+                    <>
+                      {rec.entry_time && (
+                        <div
+                          className={`truncate ${
+                            effectiveStatus === 'half_day' ? 'text-amber-900' : 'text-emerald-800'
+                          }`}
+                        >
+                          In: {format12Hour(rec.entry_time)}
+                        </div>
+                      )}
+                      {rec.exit_time && (
+                        <div className="truncate text-slate-700">
+                          Out: {format12Hour(rec.exit_time)}
+                        </div>
+                      )}
+                      {!rec.entry_time && !rec.exit_time && (
+                        <div className="truncate">
+                          {effectiveStatus === 'half_day' ? 'Half Day' : 'Present'}
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               ) : lv ? (
                 <div
@@ -303,11 +347,25 @@ export default function AttendanceCalendar({
 
           {selectedRecord && (
             <div className="text-slate-600 space-y-0.5">
-              <p>
-                Entry: <strong>{selectedRecord.entry_time || '—'}</strong> · Exit:{' '}
-                <strong>{selectedRecord.exit_time || '—'}</strong> · Worked:{' '}
-                <strong>{formatDuration(selectedRecord.worked_minutes)}</strong>
-                {selectedRecord.late_minutes > 0 ? ` · Late: +${selectedRecord.late_minutes}m` : ''}
+              <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                {selectedRecord.entry_time && (
+                  <span>
+                    Punch In: <strong>{format12Hour(selectedRecord.entry_time)}</strong>
+                  </span>
+                )}
+                {selectedRecord.exit_time && (
+                  <span>
+                    Punch Out: <strong>{format12Hour(selectedRecord.exit_time)}</strong>
+                  </span>
+                )}
+                <span>
+                  Worked: <strong>{formatDuration(selectedRecord.worked_minutes)}</strong>
+                </span>
+                {selectedRecord.late_minutes > 0 && (
+                  <span className="text-amber-700 font-semibold">
+                    Late: +{selectedRecord.late_minutes}m
+                  </span>
+                )}
               </p>
               {selectedRecord.gate_pass_out && (
                 <p className="text-indigo-700">

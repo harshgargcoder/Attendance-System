@@ -43,6 +43,7 @@ function formatDuration(mins) {
 
 export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
   const [month, setMonth] = useState(currentMonthISO());
+  const [rateScope, setRateScope] = useState('monthly');
   const [data, setData] = useState(null);
   const [birthdays, setBirthdays] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -56,9 +57,11 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
     sessionStorage.setItem('hrams_emp_detail_tab', subTab);
   }, [subTab]);
 
-  // Manual Mark Attendance form (HR)
+  // Manual Update Attendance & Time form (HR)
   const [markDate, setMarkDate] = useState(todayISO());
   const [markStatus, setMarkStatus] = useState('present');
+  const [markEntryTime, setMarkEntryTime] = useState('09:00');
+  const [markExitTime, setMarkExitTime] = useState('');
   const [markShift, setMarkShift] = useState('General (09:00 - 17:30)');
   const [markNote, setMarkNote] = useState('');
   const [markingAtt, setMarkingAtt] = useState(false);
@@ -95,6 +98,21 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
     loadDetails();
   }, [employeeIdOrCode, month]);
 
+  useEffect(() => {
+    const existing = (data?.attendanceRecords || []).find((r) => r.date === markDate);
+    if (existing) {
+      setMarkStatus(existing.status || 'present');
+      setMarkEntryTime(existing.entry_time || '');
+      setMarkExitTime(existing.exit_time || '');
+      setMarkNote(existing.note || '');
+    } else {
+      setMarkStatus('present');
+      setMarkEntryTime('09:00');
+      setMarkExitTime('');
+      setMarkNote('');
+    }
+  }, [markDate, data]);
+
   const handleManualMark = async (e) => {
     e.preventDefault();
     if (!data?.employee?.id) return;
@@ -102,17 +120,16 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
     setMarkMsg('');
     setError('');
     try {
-      await api.markAttendance({
+      const res = await api.markAttendance({
         employeeId: data.employee.id,
         date: markDate,
         status: markStatus,
-        entryTime: markStatus === 'absent' ? undefined : '09:00',
-        exitTime:
-          markStatus === 'present' ? '17:30' : markStatus === 'half_day' ? '13:00' : undefined,
-        note: markNote.trim() || `Manual HR mark (${markShift})`,
+        entryTime: markStatus === 'absent' ? '' : markEntryTime || '',
+        exitTime: markStatus === 'absent' ? '' : markExitTime || '',
+        note: markNote.trim() || `Manual HR update (${markShift})`,
       });
-      setMarkNote('');
-      setMarkMsg(`Attendance marked (${markStatus.replace('_', ' ')}) for ${markDate}.`);
+      const finalSt = res?.record?.status || markStatus;
+      setMarkMsg(`Attendance updated (${finalSt.replace('_', ' ')}) for ${markDate}.`);
       await loadDetails();
     } catch (err) {
       setError(err.message);
@@ -268,12 +285,60 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
             </div>
 
             <div className="lg:col-span-3 text-left lg:text-right border-t lg:border-t-0 lg:border-l border-slate-100 pt-3 lg:pt-0 lg:pl-4">
-              <p className="text-xs text-slate-500 font-medium">Effective Attendance Rate</p>
-              <p className="text-2xl font-bold text-indigo-600">{data.summary.attendanceRate}%</p>
-              <p className="text-[11px] text-slate-500">
-                {data.summary.effectivePresentDays} Full · {data.summary.effectiveHalfDayDays} Half ·{' '}
-                {data.summary.effectiveAbsentDays} Absent
-              </p>
+              <div className="flex items-center lg:justify-end gap-1.5 mb-1">
+                <span className="text-xs text-slate-500 font-medium">
+                  {rateScope === 'monthly' ? `Monthly (${month})` : 'Overall'} Rate
+                </span>
+                <div className="inline-flex bg-slate-100 p-0.5 rounded-lg text-[10px] font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setRateScope('monthly')}
+                    className={`px-2 py-0.5 rounded-md transition ${
+                      rateScope === 'monthly' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-500'
+                    }`}
+                  >
+                    Monthly
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRateScope('overall')}
+                    className={`px-2 py-0.5 rounded-md transition ${
+                      rateScope === 'overall' ? 'bg-white text-indigo-700 shadow-xs' : 'text-slate-500'
+                    }`}
+                  >
+                    Overall
+                  </button>
+                </div>
+              </div>
+              {(() => {
+                const mRecs = (data.attendanceRecords || []).filter(
+                  (r) => String(r.date || '').slice(0, 7) === month
+                );
+                const mPresent = mRecs.filter((r) => r.status === 'present').length;
+                const mHalf = mRecs.filter((r) => r.status === 'half_day').length;
+                const mAbsent = mRecs.filter((r) => r.status === 'absent').length;
+                const mRate =
+                  mRecs.length > 0
+                    ? Math.round(((mPresent + mHalf * 0.5) / mRecs.length) * 100)
+                    : 0;
+
+                const showRate = rateScope === 'monthly' ? mRate : data.summary.attendanceRate;
+                const showFull =
+                  rateScope === 'monthly' ? mPresent : data.summary.effectivePresentDays;
+                const showHalf =
+                  rateScope === 'monthly' ? mHalf : data.summary.effectiveHalfDayDays;
+                const showAbsent =
+                  rateScope === 'monthly' ? mAbsent : data.summary.effectiveAbsentDays;
+
+                return (
+                  <>
+                    <p className="text-2xl font-bold text-indigo-600">{showRate}%</p>
+                    <p className="text-[11px] text-slate-500">
+                      {showFull} Full · {showHalf} Half · {showAbsent} Absent
+                    </p>
+                  </>
+                );
+              })()}
               {(() => {
                 const totalOt = (data.attendanceRecords || []).reduce(
                   (sum, r) =>
@@ -461,9 +526,9 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900">Mark Attendance (Manual)</h3>
+                    <h3 className="text-sm font-bold text-slate-900">Update Attendance &amp; Time (Manual)</h3>
                     <p className="text-xs text-slate-500">
-                      Manually mark attendance for employees (e.g. probation period or new joiners).
+                      Manually update attendance status, Punch In, and Punch Out time for this employee.
                     </p>
                   </div>
                   {markMsg && (
@@ -472,7 +537,7 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                     </span>
                   )}
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">Date</label>
                     <input
@@ -498,16 +563,28 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Shift</label>
-                    <select
-                      value={markShift}
-                      onChange={(e) => setMarkShift(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs"
-                    >
-                      <option value="General (09:00 - 17:30)">General Shift (09:00 AM - 05:30 PM)</option>
-                      <option value="Morning (06:00 - 14:30)">Morning Shift (06:00 AM - 02:30 PM)</option>
-                      <option value="Night (22:00 - 06:30)">Night Shift (10:00 PM - 06:30 AM)</option>
-                    </select>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Punch In Time
+                    </label>
+                    <input
+                      type="time"
+                      disabled={markStatus === 'absent'}
+                      value={markStatus === 'absent' ? '' : markEntryTime}
+                      onChange={(e) => setMarkEntryTime(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold disabled:bg-slate-100"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Punch Out Time
+                    </label>
+                    <input
+                      type="time"
+                      disabled={markStatus === 'absent'}
+                      value={markStatus === 'absent' ? '' : markExitTime}
+                      onChange={(e) => setMarkExitTime(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold disabled:bg-slate-100"
+                    />
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -526,7 +603,7 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                     disabled={markingAtt}
                     className="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm disabled:opacity-60"
                   >
-                    {markingAtt ? 'Saving...' : 'Mark Attendance'}
+                    {markingAtt ? 'Updating...' : 'Update Attendance'}
                   </button>
                 </div>
               </form>

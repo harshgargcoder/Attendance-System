@@ -89,6 +89,30 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getDashboardStats: (days = 14) => request(`/api/dashboard/stats?days=${days}`),
+  getHRAnalytics: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))
+    ).toString();
+    return request(`/api/hr/analytics${qs ? `?${qs}` : ''}`);
+  },
+  getEmployeePerforma: (id, params = {}) => {
+    const qs = new URLSearchParams(
+      Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))
+    ).toString();
+    return request(`/api/hr/employees/${id}/performa${qs ? `?${qs}` : ''}`);
+  },
+  applyEmployeeIncrement: (id, incrementPct) =>
+    request(`/api/hr/employees/${id}/increment`, {
+      method: 'POST',
+      body: JSON.stringify({ incrementPct }),
+    }),
+  toggleEmployeeLeft: (id, restore = false) =>
+    request(`/api/hr/employees/${id}/left`, {
+      method: 'PATCH',
+      body: JSON.stringify({ restore }),
+    }),
+  getMonthlyHRReport: (month) =>
+    request(`/api/hr/reports/monthly${month ? `?month=${encodeURIComponent(month)}` : ''}`),
   getEmployees: (date) => request(`/api/employees${date ? `?date=${encodeURIComponent(date)}` : ''}`),
   getPermissions: (params = {}) => {
     const qs = new URLSearchParams(params).toString();
