@@ -50,21 +50,28 @@ export default function LeavesView({ user, initialFilter = 'all', onSelectEmploy
   const [reviewingCorrId, setReviewingCorrId] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showCorrections, setShowCorrections] = useState(initialFilter === 'pending');
+  const [hrPermissions, setHrPermissions] = useState([]);
 
   const loadLeaves = async () => {
     setLoading(true);
     setError('');
     try {
-      const [data, allData, corrData] = await Promise.all([
+      const [data, allData, corrData, permData] = await Promise.all([
         api.getLeaves(filter === 'all' ? undefined : filter),
         api.getLeaves(),
         isHR
           ? api.getAttendanceCorrections(filter === 'all' ? undefined : filter).catch(() => ({ corrections: [] }))
           : Promise.resolve({ corrections: [] }),
+        isHR
+          ? api.getPermissions(filter === 'all' ? {} : { status: filter }).catch(() => ({ permissions: [] }))
+          : Promise.resolve({ permissions: [] }),
       ]);
       setLeaves(data.leaves || []);
       setAllLeaves(allData.leaves || []);
-      if (isHR) setCorrections(corrData.corrections || []);
+      if (isHR) {
+        setCorrections(corrData.corrections || []);
+        setHrPermissions(permData.permissions || []);
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -131,7 +138,7 @@ export default function LeavesView({ user, initialFilter = 'all', onSelectEmploy
     }
   };
 
-  const statusBadge = (status) => {
+  const statusBadge = (status, teamLeaderName) => {
     if (status === 'approved') {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">
@@ -151,7 +158,7 @@ export default function LeavesView({ user, initialFilter = 'all', onSelectEmploy
     return (
       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-700">
         <Clock className="w-3.5 h-3.5" />
-        Pending HR Approval
+        {teamLeaderName ? `Pending TL (${teamLeaderName})` : 'Pending HR Approval'}
       </span>
     );
   };
@@ -181,11 +188,11 @@ export default function LeavesView({ user, initialFilter = 'all', onSelectEmploy
           </div>
           <div>
             <h2 className="text-xl font-bold text-slate-900">
-              {isHR ? 'Leave Approvals' : 'Leave Applications'}
+              {isHR ? 'Leave & Request Monitor' : 'Leave Applications'}
             </h2>
             <p className="text-xs text-slate-500">
               {isHR
-                ? 'Approve or reject employee leave requests (HR confirmation required).'
+                ? 'Monitor employee leave requests, Team Leader decisions, and review unassigned requests.'
                 : 'Apply for leave — approval is granted by HR confirmation only.'}
             </p>
           </div>
@@ -455,6 +462,11 @@ export default function LeavesView({ user, initialFilter = 'all', onSelectEmploy
                         <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 font-semibold uppercase">
                           {leave.leave_type || 'casual'}
                         </span>
+                        {leave.team_leader_name && (
+                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 font-semibold">
+                            ★ TL: {leave.team_leader_name}
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-slate-500 mt-1 flex items-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -470,7 +482,7 @@ export default function LeavesView({ user, initialFilter = 'all', onSelectEmploy
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
-                    {statusBadge(leave.status)}
+                    {statusBadge(leave.status, leave.team_leader_name)}
                   </div>
                 </div>
 
@@ -479,14 +491,22 @@ export default function LeavesView({ user, initialFilter = 'all', onSelectEmploy
                     <MessageSquare className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                     <div>
                       <span className="font-semibold text-indigo-900">
-                        HR Note ({leave.reviewed_by_name || 'HR'}):{' '}
+                        {leave.team_leader_id ? 'TL' : 'HR'} Note (
+                        {leave.reviewed_by_name || (leave.team_leader_id ? 'Team Leader' : 'HR')}):{' '}
                       </span>
                       {leave.review_note}
                     </div>
                   </div>
                 )}
 
-                {isHR && leave.status === 'pending' && (
+                {isHR && leave.status === 'pending' && leave.team_leader_id && (
+                  <div className="pt-2 border-t border-slate-100 text-xs font-medium text-amber-700 bg-amber-50/70 px-3 py-2 rounded-xl">
+                    Awaiting Team Leader decision ({leave.team_leader_name || 'Assigned TL'}
+                    {leave.team_leader_code ? ` · ${leave.team_leader_code}` : ''})
+                  </div>
+                )}
+
+                {isHR && leave.status === 'pending' && !leave.team_leader_id && (
                   <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row gap-2.5">
                     <input
                       type="text"
@@ -603,7 +623,14 @@ export default function LeavesView({ user, initialFilter = 'all', onSelectEmploy
                   </p>
                 )}
 
-                {corr.status === 'pending' && (
+                {corr.status === 'pending' && corr.team_leader_id && (
+                  <div className="pt-2 border-t border-slate-100 text-xs font-medium text-amber-700 bg-amber-50/70 px-3 py-2 rounded-xl">
+                    Awaiting Team Leader decision ({corr.team_leader_name || 'Assigned TL'}
+                    {corr.team_leader_code ? ` · ${corr.team_leader_code}` : ''})
+                  </div>
+                )}
+
+                {corr.status === 'pending' && !corr.team_leader_id && (
                   <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row gap-2.5">
                     <input
                       type="text"
@@ -635,6 +662,76 @@ export default function LeavesView({ user, initialFilter = 'all', onSelectEmploy
               </div>
               ))
             ))}
+        </div>
+      )}
+
+      {isHR && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Employee Permission Requests (Team Leader Workflow)
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Monitor permission requests, Team Leader decisions, and HR notification status.
+              </p>
+            </div>
+            <span className="text-[11px] font-semibold text-slate-500">
+              {hrPermissions.length} total
+            </span>
+          </div>
+          {hrPermissions.length === 0 ? (
+            <div className="p-6 text-center text-xs text-slate-400">
+              No permission requests match this filter.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {hrPermissions.map((p) => (
+                <div key={p.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold text-slate-900">{p.employee_name}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold">
+                        {p.employee_code}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                        {p.permission_type}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Date: {String(p.request_date).slice(0, 10)}
+                      {p.from_time ? ` (${p.from_time}–${p.to_time || '--'})` : ''} · Team Leader:{' '}
+                      <strong className="text-slate-700">
+                        {p.team_leader_name ? `${p.team_leader_name} (${p.team_leader_code || ''})` : 'Unassigned'}
+                      </strong>
+                    </p>
+                    <p className="text-xs text-slate-700">{p.reason}</p>
+                    {p.decision_note && (
+                      <p className="text-[11px] text-slate-500">TL Note: {p.decision_note}</p>
+                    )}
+                  </div>
+                  <div className="flex flex-col items-start sm:items-end gap-1 shrink-0">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold capitalize ${
+                        p.status === 'approved'
+                          ? 'bg-emerald-100 text-emerald-700'
+                          : p.status === 'rejected'
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-amber-100 text-amber-700'
+                      }`}
+                    >
+                      {p.status}
+                    </span>
+                    <span className="text-[10px] text-slate-400">
+                      {p.decided_at
+                        ? `Decided ${new Date(p.decided_at).toLocaleString()}`
+                        : 'Awaiting Team Leader'}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

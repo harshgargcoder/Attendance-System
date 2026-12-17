@@ -15,7 +15,9 @@ CREATE TABLE IF NOT EXISTS users (
   employment_status ENUM('active', 'resigned', 'inactive') NOT NULL DEFAULT 'active',
   joining_date DATE NULL,
   date_of_birth DATE NULL,
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  reporting_to INT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_users_reporting_to FOREIGN KEY (reporting_to) REFERENCES users(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS attendance (
@@ -55,11 +57,14 @@ CREATE TABLE IF NOT EXISTS leave_requests (
   leave_type ENUM('casual', 'sick', 'earned') NOT NULL DEFAULT 'casual',
   reason TEXT NOT NULL,
   status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+  team_leader_id INT NULL,
   reviewed_by INT NULL,
   review_note VARCHAR(255) DEFAULT '',
+  hr_notified TINYINT(1) NOT NULL DEFAULT 0,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   reviewed_at TIMESTAMP NULL,
   CONSTRAINT fk_leave_employee FOREIGN KEY (employee_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_leave_tl FOREIGN KEY (team_leader_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_leave_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
 );
 
@@ -130,10 +135,33 @@ CREATE TABLE IF NOT EXISTS attendance_corrections (
   requested_exit VARCHAR(5) NULL,
   reason TEXT NOT NULL,
   status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+  team_leader_id INT NULL,
   reviewed_by INT NULL,
   review_note VARCHAR(255) DEFAULT '',
+  hr_notified TINYINT(1) NOT NULL DEFAULT 0,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   reviewed_at TIMESTAMP NULL,
   CONSTRAINT fk_corr_employee FOREIGN KEY (employee_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_corr_tl FOREIGN KEY (team_leader_id) REFERENCES users(id) ON DELETE SET NULL,
   CONSTRAINT fk_corr_reviewer FOREIGN KEY (reviewed_by) REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS permission_requests (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  employee_id INT NOT NULL,
+  team_leader_id INT NULL,
+  request_date DATE NOT NULL,
+  permission_type VARCHAR(80) NOT NULL,
+  from_time VARCHAR(5) NULL,
+  to_time VARCHAR(5) NULL,
+  reason TEXT NOT NULL,
+  status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+  decision_by INT NULL,
+  decision_note VARCHAR(255) DEFAULT '',
+  hr_notified TINYINT(1) NOT NULL DEFAULT 0,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  decided_at TIMESTAMP NULL,
+  CONSTRAINT fk_perm_employee FOREIGN KEY (employee_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_perm_tl FOREIGN KEY (team_leader_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_perm_decider FOREIGN KEY (decision_by) REFERENCES users(id) ON DELETE SET NULL
 );

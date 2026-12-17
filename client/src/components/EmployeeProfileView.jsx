@@ -12,11 +12,16 @@ export default function EmployeeProfileView({ user, onUserUpdated }) {
   const [error, setError] = useState('');
 
   const [stats, setStats] = useState(null);
+  const [leaders, setLeaders] = useState({ hr: [], teamLeaders: [] });
 
   useEffect(() => {
     api
       .getDashboardStats(30)
       .then((res) => setStats(res))
+      .catch(() => {});
+    api
+      .getOrgLeaders()
+      .then((res) => setLeaders({ hr: res.hr || [], teamLeaders: res.teamLeaders || [] }))
       .catch(() => {});
   }, []);
 
@@ -66,6 +71,11 @@ export default function EmployeeProfileView({ user, onUserUpdated }) {
               <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold">
                 {user.employee_code || 'Employee'}
               </span>
+              {user.is_team_leader && (
+                <span className="text-xs px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-bold">
+                  ★ Team Leader
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
               {user.email} · {user.department} · Shift: 09:00 AM – 05:30 PM
@@ -83,6 +93,67 @@ export default function EmployeeProfileView({ user, onUserUpdated }) {
           </div>
         )}
       </div>
+
+      {/* Highlighted HR & Team Leaders Directory */}
+      {(leaders.hr.length > 0 || leaders.teamLeaders.length > 0) && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">HR &amp; Team Leaders</h3>
+              <p className="text-[11px] text-slate-500">
+                Highlighted leadership contacts for permission approvals and HR support.
+              </p>
+            </div>
+            {user.reporting_to_name && (
+              <span className="text-[11px] px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-bold">
+                Your Team Leader: {user.reporting_to_name} ({user.reporting_to_code || ''})
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {leaders.hr.map((h) => (
+              <div
+                key={`hr-${h.id}`}
+                className="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-slate-900 truncate">{h.name}</p>
+                  <p className="text-[11px] text-slate-500 truncate">{h.email}</p>
+                </div>
+                <span className="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-bold shrink-0">
+                  ★ HR{h.employee_code ? ` · ${h.employee_code}` : ''}
+                </span>
+              </div>
+            ))}
+            {leaders.teamLeaders.map((tl) => {
+              const isAssigned = Number(user.reporting_to) === Number(tl.id);
+              return (
+                <div
+                  key={`tl-${tl.id}`}
+                  className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                    isAssigned
+                      ? 'bg-amber-100/70 border-amber-300'
+                      : 'bg-amber-50/50 border-amber-200'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-900 truncate">
+                      {tl.name}
+                      {isAssigned ? ' (Your TL)' : ''}
+                    </p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {tl.department || 'General'} · {tl.employee_code}
+                    </p>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 text-[10px] font-bold shrink-0">
+                    ★ Team Leader
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Edit Profile & Change Password */}
       <form

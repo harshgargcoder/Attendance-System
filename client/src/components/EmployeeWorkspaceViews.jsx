@@ -16,6 +16,8 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Users,
+  Eye,
 } from 'lucide-react';
 import { api } from '../api';
 import { isMobileWebView, shareOrDownloadFile, exportPdfTable } from '../utils/exportFile';
@@ -45,6 +47,44 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
   // Reports state
   const [reportMonth, setReportMonth] = useState(new Date().toISOString().slice(0, 7));
 
+  // Employee Permission Requests (Employee -> Team Leader -> HR Notification)
+  const [permissions, setPermissions] = useState([]);
+  const [showPermForm, setShowPermForm] = useState(false);
+  const [permDate, setPermDate] = useState(new Date().toISOString().slice(0, 10));
+  const [permType, setPermType] = useState('Short Leave / Gate Pass');
+  const [permFrom, setPermFrom] = useState('11:00');
+  const [permTo, setPermTo] = useState('12:30');
+  const [permReason, setPermReason] = useState('');
+  const [permSaved, setPermSaved] = useState('');
+  const [permError, setPermError] = useState('');
+  const [permSubmitting, setPermSubmitting] = useState(false);
+
+  // Gate Pass Request form (via Permission -> Team Leader -> HR Notification)
+  const [showGateForm, setShowGateForm] = useState(false);
+  const [gateDate, setGateDate] = useState(new Date().toISOString().slice(0, 10));
+  const [gateOutTime, setGateOutTime] = useState('14:00');
+  const [gateInTime, setGateInTime] = useState('15:00');
+  const [gateReason, setGateReason] = useState('');
+  const [gateSubmitting, setGateSubmitting] = useState(false);
+
+  // Leave Request form (Employee -> Team Leader -> HR Notification)
+  const [showLeaveForm, setShowLeaveForm] = useState(false);
+  const [lvStart, setLvStart] = useState(new Date().toISOString().slice(0, 10));
+  const [lvEnd, setLvEnd] = useState(new Date().toISOString().slice(0, 10));
+  const [lvType, setLvType] = useState('casual');
+  const [lvReason, setLvReason] = useState('');
+  const [lvSubmitting, setLvSubmitting] = useState(false);
+
+  // Team Leader Permission / Leave / Correction Approvals state
+  const [teamPerms, setTeamPerms] = useState([]);
+  const [teamLeaves, setTeamLeaves] = useState([]);
+  const [teamCorrs, setTeamCorrs] = useState([]);
+  const [teamPermsLoading, setTeamPermsLoading] = useState(false);
+  const [teamFilter, setTeamFilter] = useState('pending');
+  const [teamNotes, setTeamNotes] = useState({});
+  const [decidingId, setDecidingId] = useState(null);
+  const [teamActionMsg, setTeamActionMsg] = useState('');
+
   // Support tickets state (persisted per employee)
   const ticketKey = `attendflow_support_${user?.employee_code || user?.id}`;
   const [tickets, setTickets] = useState(() => {
@@ -64,11 +104,12 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
     const load = async () => {
       setLoading(true);
       try {
-        const [attRes, lvRes, holRes, corrRes] = await Promise.all([
+        const [attRes, lvRes, holRes, corrRes, permRes] = await Promise.all([
           api.getAttendance().catch(() => ({ records: [] })),
           api.getLeaves().catch(() => ({ leaves: [] })),
           api.getHolidays().catch(() => ({ holidays: [] })),
           api.getAttendanceCorrections().catch(() => ({ corrections: [] })),
+          api.getPermissions().catch(() => ({ permissions: [] })),
         ]);
         if (!active) return;
         setRecords(attRes.records || []);
@@ -76,6 +117,7 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
         setLeaves(lvRes.leaves || []);
         setHolidays(holRes.holidays || []);
         setCorrections(corrRes.corrections || []);
+        setPermissions(permRes.permissions || []);
       } finally {
         if (active) setLoading(false);
       }
@@ -85,6 +127,154 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
       active = false;
     };
   }, [section]);
+
+  useEffect(() => {
+    if (section !== 'team_requests') return;
+    let active = true;
+    const loadTeamPerms = async () => {
+      setTeamPermsLoading(true);
+      try {
+        const [pRes, lRes, cRes] = await Promise.all([
+          api.getPermissions({ scope: 'team' }).catch(() => ({ permissions: [] })),
+          api.getLeaves({ scope: 'team' }).catch(() => ({ leaves: [] })),
+          api.getAttendanceCorrections({ scope: 'team' }).catch(() => ({ corrections: [] })),
+        ]);
+        if (active) {
+          setTeamPerms(pRes.permissions || []);
+          setTeamLeaves(lRes.leaves || []);
+          setTeamCorrs(cRes.corrections || []);
+        }
+      } catch {
+        if (active) {
+          setTeamPerms([]);
+          setTeamLeaves([]);
+          setTeamCorrs([]);
+        }
+      } finally {
+        if (active) setTeamPermsLoading(false);
+      }
+    };
+    loadTeamPerms();
+    return () => {
+      active = false;
+    };
+  }, [section]);
+
+  const handleSubmitPermission = async (e) => {
+    e.preventDefault();
+    if (!permReason.trim() || permSubmitting) return;
+    setPermSubmitting(true);
+    setPermSaved('');
+    setPermError('');
+    try {
+      const res = await api.createPermission({
+        requestDate: permDate,
+        permissionType: permType,
+        fromTime: permFrom || null,
+        toTime: permTo || null,
+        reason: permReason.trim(),
+      });
+      if (res.permission) {
+        setPermissions((prev) => [res.permission, ...prev]);
+      }
+      setPermReason('');
+      setShowPermForm(false);
+      setPermSaved('Permission request sent to your assigned Team Leader.');
+    } catch (err) {
+      setPermError(err.message || 'Failed to submit permission request.');
+    } finally {
+      setPermSubmitting(false);
+    }
+  };
+
+  const handleSubmitGatePassRequest = async (e) => {
+    e.preventDefault();
+    if (!gateReason.trim() || gateSubmitting) return;
+    setGateSubmitting(true);
+    setPermSaved('');
+    setPermError('');
+    try {
+      const res = await api.createPermission({
+        requestDate: gateDate,
+        permissionType: 'Gate Pass',
+        fromTime: gateOutTime || null,
+        toTime: gateInTime || null,
+        reason: gateReason.trim(),
+      });
+      if (res.permission) {
+        setPermissions((prev) => [res.permission, ...prev]);
+      }
+      setGateReason('');
+      setShowGateForm(false);
+      setPermSaved('Gate pass request sent to your assigned Team Leader.');
+    } catch (err) {
+      setPermError(err.message || 'Failed to submit gate pass request.');
+    } finally {
+      setGateSubmitting(false);
+    }
+  };
+
+  const handleSubmitLeaveRequest = async (e) => {
+    e.preventDefault();
+    if (!lvReason.trim() || lvSubmitting) return;
+    setLvSubmitting(true);
+    setPermSaved('');
+    setPermError('');
+    try {
+      const res = await api.applyLeave({
+        startDate: lvStart,
+        endDate: lvEnd,
+        leaveType: lvType,
+        reason: lvReason.trim(),
+      });
+      if (res.leave) {
+        setLeaves((prev) => [res.leave, ...prev]);
+      }
+      setLvReason('');
+      setShowLeaveForm(false);
+      setPermSaved(
+        user?.reporting_to_name
+          ? 'Leave request sent to your assigned Team Leader.'
+          : 'Leave request submitted.'
+      );
+    } catch (err) {
+      setPermError(err.message || 'Failed to submit leave request.');
+    } finally {
+      setLvSubmitting(false);
+    }
+  };
+
+  const handleTeamDecision = async (itemKey, kind, rawId, status) => {
+    if (decidingId) return;
+    setDecidingId(itemKey);
+    setTeamActionMsg('');
+    const note = teamNotes[itemKey] || '';
+    try {
+      if (kind === 'permission') {
+        const res = await api.decidePermission(rawId, { status, decisionNote: note });
+        if (res.permission) {
+          setTeamPerms((prev) => prev.map((p) => (p.id === rawId ? res.permission : p)));
+        }
+      } else if (kind === 'leave') {
+        const res = await api.reviewLeave(rawId, status, note);
+        if (res.leave) {
+          setTeamLeaves((prev) => prev.map((l) => (l.id === rawId ? res.leave : l)));
+        }
+      } else if (kind === 'correction') {
+        const res = await api.reviewAttendanceCorrection(rawId, status, note);
+        if (res.correction) {
+          setTeamCorrs((prev) => prev.map((c) => (c.id === rawId ? res.correction : c)));
+        }
+      }
+      setTeamActionMsg(
+        `Request ${status === 'approved' ? 'approved' : 'rejected'} and HR has been notified.`
+      );
+    } catch (err) {
+      setTeamActionMsg(err.message || 'Failed to update decision.');
+    } finally {
+      setDecidingId(null);
+    }
+  };
 
   const gatePasses = records.filter((r) => r.gate_pass_out);
 
@@ -196,7 +386,11 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
       }
       setCorrReason('');
       setShowCorrForm(false);
-      setCorrSaved('Attendance correction request submitted for HR approval.');
+      setCorrSaved(
+        user?.reporting_to_name
+          ? 'Attendance correction request sent to your assigned Team Leader.'
+          : 'Attendance correction request submitted for HR approval.'
+      );
       setTimeout(() => setCorrSaved(''), 4000);
     } catch (err) {
       setCorrSaved(err.message || 'Failed to submit correction request.');
@@ -216,14 +410,31 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
   /* 1. MY REQUESTS */
   if (section === 'requests') {
     const combined = [
+      ...permissions.map((p) => ({
+        id: `pm-${p.id}`,
+        kind: 'permission',
+        title: `Permission · ${p.permission_type}`,
+        subtitle: `${String(p.request_date).slice(0, 10)}${
+          p.from_time ? ` (${p.from_time}–${p.to_time || '--'})` : ''
+        } · Team Leader: ${p.team_leader_name || 'Not Assigned'}${
+          p.decision_by_name ? ` · Decided by ${p.decision_by_name}` : ''
+        }${p.decision_note ? ` · Note: ${p.decision_note}` : ''}`,
+        detail: p.reason,
+        status: p.status,
+        date: String(p.request_date).slice(0, 10),
+      })),
       ...leaves.map((l) => ({
         id: `lv-${l.id}`,
         kind: 'leave',
         title: `Leave Request (${(l.leave_type || 'casual').toUpperCase()})`,
-        subtitle: `${l.start_date} → ${l.end_date}`,
+        subtitle: `${String(l.start_date).slice(0, 10)} → ${String(l.end_date).slice(0, 10)}${
+          l.team_leader_name ? ` · Team Leader: ${l.team_leader_name}` : ''
+        }${l.reviewed_by_name ? ` · Decided by ${l.reviewed_by_name}` : ''}${
+          l.review_note ? ` · Note: ${l.review_note}` : ''
+        }`,
         detail: l.reason,
         status: l.status,
-        date: l.start_date,
+        date: String(l.start_date).slice(0, 10),
       })),
       ...gatePasses.map((g) => ({
         id: `gp-${g.id}`,
@@ -240,7 +451,9 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
         title: `Attendance Correction · ${c.issue_type || c.type}`,
         subtitle: `Requested: ${c.requested_entry || c.entryTime || '--'} – ${
           c.requested_exit || c.exitTime || '--'
-        }${c.review_note ? ` · HR: ${c.review_note}` : ''}`,
+        }${c.team_leader_name ? ` · Team Leader: ${c.team_leader_name}` : ''}${
+          c.reviewed_by_name ? ` · Decided by ${c.reviewed_by_name}` : ''
+        }${c.review_note ? ` · Note: ${c.review_note}` : ''}`,
         detail: c.reason,
         status: c.status,
         date: c.date,
@@ -248,6 +461,7 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
     ].sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
     const filtered = combined.filter((item) => {
+      if (reqFilter === 'permissions' && item.kind !== 'permission') return false;
       if (reqFilter === 'leaves' && item.kind !== 'leave') return false;
       if (reqFilter === 'gatepasses' && item.kind !== 'gatepass') return false;
       if (reqFilter === 'corrections' && item.kind !== 'correction') return false;
@@ -273,25 +487,275 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
+              onClick={() => setShowPermForm((v) => !v)}
+              className="px-3.5 py-2 rounded-xl border border-sky-200 bg-sky-50 text-xs font-semibold text-sky-700 hover:bg-sky-100"
+            >
+              {showPermForm ? 'Close Permission Form' : '+ Raise Permission'}
+            </button>
+            <button
               onClick={() => setShowCorrForm((v) => !v)}
               className="px-3.5 py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-xs font-semibold text-indigo-700 hover:bg-indigo-100"
             >
               {showCorrForm ? 'Close Correction Form' : '+ Attendance Correction'}
             </button>
             <button
-              onClick={() => onNavigate('attendance')}
+              onClick={() => setShowGateForm((v) => !v)}
               className="px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Log Gate Pass
+              {showGateForm ? 'Close Gate Pass Form' : 'Log Gate Pass'}
             </button>
             <button
-              onClick={() => onNavigate('leaves')}
+              onClick={() => setShowLeaveForm((v) => !v)}
               className="px-3.5 py-2 rounded-xl bg-indigo-600 text-xs font-semibold text-white hover:bg-indigo-700"
             >
-              + Apply for Leave
+              {showLeaveForm ? 'Close Leave Form' : '+ Apply for Leave'}
             </button>
           </div>
         </div>
+
+        {permSaved && (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-700 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4" />
+            {permSaved}
+          </div>
+        )}
+
+        {permError && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700">
+            {permError}
+          </div>
+        )}
+
+        {showPermForm && (
+          <form
+            onSubmit={handleSubmitPermission}
+            className="bg-white rounded-2xl border border-sky-200 p-5 shadow-sm space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">Raise Permission Request</h3>
+              <span className="text-[11px] font-semibold text-sky-700 bg-sky-50 px-2.5 py-1 rounded-full border border-sky-200">
+                Assigned Team Leader: {user?.reporting_to_name ? `${user.reporting_to_name} (${user.reporting_to_code || ''})` : 'Not Assigned'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Date</label>
+                <input
+                  type="date"
+                  required
+                  value={permDate}
+                  onChange={(e) => setPermDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Permission Type</label>
+                <select
+                  value={permType}
+                  onChange={(e) => setPermType(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                >
+                  <option>Short Leave / Gate Pass</option>
+                  <option>Late Entry Permission</option>
+                  <option>Early Exit Permission</option>
+                  <option>Half Day Permission</option>
+                  <option>Work From Home / Field Visit</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">From Time</label>
+                <input
+                  type="time"
+                  value={permFrom}
+                  onChange={(e) => setPermFrom(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">To Time</label>
+                <input
+                  type="time"
+                  value={permTo}
+                  onChange={(e) => setPermTo(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Reason</label>
+              <input
+                type="text"
+                required
+                value={permReason}
+                onChange={(e) => setPermReason(e.target.value)}
+                placeholder="Explain your permission request for your Team Leader..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPermForm(false)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={permSubmitting}
+                className="px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-semibold hover:bg-sky-700 disabled:opacity-50"
+              >
+                {permSubmitting ? 'Submitting...' : 'Submit to Team Leader'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {showGateForm && (
+          <form
+            onSubmit={handleSubmitGatePassRequest}
+            className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">Request Gate Pass</h3>
+              <span className="text-[11px] font-semibold text-sky-700 bg-sky-50 px-2.5 py-1 rounded-full border border-sky-200">
+                Assigned Team Leader: {user?.reporting_to_name ? `${user.reporting_to_name} (${user.reporting_to_code || ''})` : 'Not Assigned'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Date</label>
+                <input
+                  type="date"
+                  required
+                  value={gateDate}
+                  onChange={(e) => setGateDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Out Time</label>
+                <input
+                  type="time"
+                  value={gateOutTime}
+                  onChange={(e) => setGateOutTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Expected Return</label>
+                <input
+                  type="time"
+                  value={gateInTime}
+                  onChange={(e) => setGateInTime(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Reason</label>
+              <input
+                type="text"
+                required
+                value={gateReason}
+                onChange={(e) => setGateReason(e.target.value)}
+                placeholder="Reason for gate pass (sent to your Team Leader)..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowGateForm(false)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={gateSubmitting}
+                className="px-4 py-2 rounded-xl bg-sky-600 text-white text-xs font-semibold hover:bg-sky-700 disabled:opacity-50"
+              >
+                {gateSubmitting ? 'Submitting...' : 'Submit to Team Leader'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {showLeaveForm && (
+          <form
+            onSubmit={handleSubmitLeaveRequest}
+            className="bg-white rounded-2xl border border-indigo-200 p-5 shadow-sm space-y-4"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-slate-900">Apply for Leave</h3>
+              <span className="text-[11px] font-semibold text-sky-700 bg-sky-50 px-2.5 py-1 rounded-full border border-sky-200">
+                Assigned Team Leader: {user?.reporting_to_name ? `${user.reporting_to_name} (${user.reporting_to_code || ''})` : 'HR Review'}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Start Date</label>
+                <input
+                  type="date"
+                  required
+                  value={lvStart}
+                  onChange={(e) => setLvStart(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">End Date</label>
+                <input
+                  type="date"
+                  required
+                  value={lvEnd}
+                  onChange={(e) => setLvEnd(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Leave Type</label>
+                <select
+                  value={lvType}
+                  onChange={(e) => setLvType(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+                >
+                  <option value="casual">Casual Leave</option>
+                  <option value="sick">Sick Leave</option>
+                  <option value="earned">Earned Leave</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">Reason</label>
+              <input
+                type="text"
+                required
+                value={lvReason}
+                onChange={(e) => setLvReason(e.target.value)}
+                placeholder="Reason for leave..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+              />
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowLeaveForm(false)}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={lvSubmitting}
+                className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 disabled:opacity-50"
+              >
+                {lvSubmitting ? 'Submitting...' : user?.reporting_to_name ? 'Submit to Team Leader' : 'Submit Leave'}
+              </button>
+            </div>
+          </form>
+        )}
 
         {corrSaved && (
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-700 flex items-center gap-2">
@@ -306,7 +770,12 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
             className="bg-white rounded-2xl border border-indigo-200 p-5 shadow-sm space-y-4"
           >
             <div className="flex items-center justify-between">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-slate-900">Request Attendance Correction</h3>
+              <span className="text-[11px] font-semibold text-sky-700 bg-sky-50 px-2.5 py-1 rounded-full border border-sky-200">
+                Assigned Team Leader: {user?.reporting_to_name ? `${user.reporting_to_name} (${user.reporting_to_code || ''})` : 'HR Review'}
+              </span>
+            </div>
               <span className="text-[11px] text-slate-500">Missing punch / incorrect time</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -386,6 +855,7 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
             <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl w-fit">
               {[
                 { id: 'all', label: `All (${combined.length})` },
+                { id: 'permissions', label: `Permissions (${permissions.length})` },
                 { id: 'leaves', label: `Leaves (${leaves.length})` },
                 { id: 'gatepasses', label: `Gate Passes (${gatePasses.length})` },
                 { id: 'corrections', label: `Corrections (${corrections.length})` },
@@ -906,7 +1376,8 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
   }
 
   /* 5. HELP & SUPPORT */
-  return (
+  if (section === 'support') {
+    return (
     <div className="space-y-5">
       <div>
         <h2 className="text-xl font-bold text-slate-900">Help &amp; Support</h2>
@@ -1027,4 +1498,185 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
       </div>
     </div>
   );
+  }
+
+  if (section === 'team_requests') {
+    const teamItems = [
+      ...teamPerms.map((p) => ({
+        itemKey: `perm-${p.id}`,
+        kind: 'permission',
+        rawId: p.id,
+        category: p.permission_type === 'Gate Pass' ? 'Gate Pass' : 'Permission',
+        badgeText: p.permission_type,
+        employee_name: p.employee_name,
+        employee_code: p.employee_code,
+        dateInfo: `${String(p.request_date).slice(0, 10)}${p.from_time ? ` · ${p.from_time} – ${p.to_time || '--'}` : ''}`,
+        reason: p.reason,
+        status: p.status,
+        note: p.decision_note,
+        decidedAt: p.decided_at,
+        hrNotified: p.hr_notified,
+        sortDate: p.created_at || p.request_date,
+      })),
+      ...teamLeaves.map((l) => ({
+        itemKey: `leave-${l.id}`,
+        kind: 'leave',
+        rawId: l.id,
+        category: 'Leave',
+        badgeText: `${(l.leave_type || 'casual').toUpperCase()} Leave`,
+        employee_name: l.employee_name,
+        employee_code: l.employee_code,
+        dateInfo: `${String(l.start_date).slice(0, 10)} → ${String(l.end_date).slice(0, 10)}`,
+        reason: l.reason,
+        status: l.status,
+        note: l.review_note,
+        decidedAt: l.reviewed_at,
+        hrNotified: l.hr_notified,
+        sortDate: l.created_at || l.start_date,
+      })),
+      ...teamCorrs.map((c) => ({
+        itemKey: `corr-${c.id}`,
+        kind: 'correction',
+        rawId: c.id,
+        category: 'Correction',
+        badgeText: `Correction · ${c.issue_type}`,
+        employee_name: c.employee_name,
+        employee_code: c.employee_code,
+        dateInfo: `${String(c.date).slice(0, 10)} · ${c.requested_entry || '--'} – ${c.requested_exit || '--'}`,
+        reason: c.reason,
+        status: c.status,
+        note: c.review_note,
+        decidedAt: c.reviewed_at,
+        hrNotified: c.hr_notified,
+        sortDate: c.created_at || c.date,
+      })),
+    ].sort((a, b) => String(b.sortDate).localeCompare(String(a.sortDate)));
+
+    const filteredTeam = teamItems.filter((p) =>
+      teamFilter === 'all' ? true : p.status === teamFilter
+    );
+    const pendingCount = teamItems.filter((p) => p.status === 'pending').length;
+    const approvedCount = teamItems.filter((p) => p.status === 'approved').length;
+    const rejectedCount = teamItems.filter((p) => p.status === 'rejected').length;
+
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">Team Approvals</h2>
+            <p className="text-xs text-slate-500">
+              Approve or reject Permission, Gate Pass, Leave, and Attendance Correction requests from your assigned team. HR is notified after your decision.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl w-fit">
+            {[
+              { id: 'pending', label: `Pending (${pendingCount})` },
+              { id: 'approved', label: `Approved (${approvedCount})` },
+              { id: 'rejected', label: `Rejected (${rejectedCount})` },
+              { id: 'all', label: `All (${teamItems.length})` },
+            ].map((t) => (
+              <button
+                key={t.id}
+                onClick={() => setTeamFilter(t.id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                  teamFilter === t.id
+                    ? 'bg-white text-indigo-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {teamActionMsg && (
+          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-semibold text-indigo-700">
+            {teamActionMsg}
+          </div>
+        )}
+
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          {teamPermsLoading ? (
+            <div className="p-8 text-center text-xs text-slate-400">Loading team requests...</div>
+          ) : filteredTeam.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-400">
+              No {teamFilter === 'all' ? '' : teamFilter} requests from your assigned team.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {filteredTeam.map((p) => (
+                <div key={p.itemKey} className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-slate-900">{p.employee_name}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold">
+                        {p.employee_code}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                        {p.badgeText}
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-bold capitalize ${
+                          p.status === 'approved'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : p.status === 'rejected'
+                              ? 'bg-rose-100 text-rose-700'
+                              : 'bg-amber-100 text-amber-700'
+                        }`}
+                      >
+                        {p.status}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      <strong className="text-slate-700">{p.dateInfo}</strong>
+                    </p>
+                    <p className="text-xs text-slate-700">{p.reason}</p>
+                    {p.note && (
+                      <p className="text-[11px] text-slate-500">Decision note: {p.note}</p>
+                    )}
+                  </div>
+
+                  {p.status === 'pending' ? (
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                      <input
+                        type="text"
+                        value={teamNotes[p.itemKey] || ''}
+                        onChange={(e) => setTeamNotes((prev) => ({ ...prev, [p.itemKey]: e.target.value }))}
+                        placeholder="Optional note..."
+                        className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs w-full sm:w-44"
+                      />
+                      <button
+                        type="button"
+                        disabled={decidingId === p.itemKey}
+                        onClick={() => handleTeamDecision(p.itemKey, p.kind, p.rawId, 'approved')}
+                        className="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={decidingId === p.itemKey}
+                        onClick={() => handleTeamDecision(p.itemKey, p.kind, p.rawId, 'rejected')}
+                        className="px-3.5 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 disabled:opacity-50"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="text-right text-[11px] text-slate-400 shrink-0">
+                      {p.decidedAt ? `Decided ${new Date(p.decidedAt).toLocaleString()}` : ''}
+                      {p.hrNotified ? ' · HR Notified' : ''}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return null;
 }

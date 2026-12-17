@@ -72,13 +72,18 @@ async function migrateExistingSchema(pool, database) {
   }
 
   const userRoleType = await getColumnType(pool, database, 'users', 'role');
-  if (userRoleType.includes('teacher') || userRoleType.includes('student')) {
-    await pool.query(
-      "ALTER TABLE users MODIFY COLUMN role ENUM('teacher', 'student', 'hr', 'employee') NOT NULL"
-    );
+  if (userRoleType.includes('teacher') || userRoleType.includes('student') || userRoleType.includes('supervisor')) {
     await pool.query("UPDATE users SET role = 'hr' WHERE role = 'teacher'");
-    await pool.query("UPDATE users SET role = 'employee' WHERE role = 'student'");
-    await pool.query("ALTER TABLE users MODIFY COLUMN role ENUM('hr', 'employee') NOT NULL");
+    await pool.query("UPDATE users SET role = 'employee' WHERE role IN ('student', 'supervisor')");
+    await pool.query(
+      "ALTER TABLE users MODIFY COLUMN role ENUM('hr', 'employee') NOT NULL"
+    );
+  }
+  if (!(await columnExists(pool, database, 'users', 'reporting_to'))) {
+    await pool.query('ALTER TABLE users ADD COLUMN reporting_to INT NULL AFTER date_of_birth');
+    await pool.query(
+      'ALTER TABLE users ADD CONSTRAINT fk_users_reporting_to FOREIGN KEY (reporting_to) REFERENCES users(id) ON DELETE SET NULL'
+    );
   }
 
   // 2. Migrate attendance table
@@ -94,16 +99,21 @@ async function migrateExistingSchema(pool, database) {
   }
 
   const attRoleType = await getColumnType(pool, database, 'attendance', 'marked_by_role');
-  if (attRoleType.includes('teacher') || attRoleType.includes('student')) {
-    await pool.query(
-      "ALTER TABLE attendance MODIFY COLUMN marked_by_role ENUM('teacher', 'student', 'hr', 'employee') NOT NULL"
-    );
+  if (attRoleType.includes('teacher') || attRoleType.includes('student') || attRoleType.includes('supervisor')) {
     await pool.query("UPDATE attendance SET marked_by_role = 'hr' WHERE marked_by_role = 'teacher'");
     await pool.query(
-      "UPDATE attendance SET marked_by_role = 'employee' WHERE marked_by_role = 'student'"
+      "UPDATE attendance SET marked_by_role = 'employee' WHERE marked_by_role IN ('student', 'supervisor')"
     );
     await pool.query(
       "ALTER TABLE attendance MODIFY COLUMN marked_by_role ENUM('hr', 'employee') NOT NULL"
+    );
+  }
+
+  const notifRoleType = await getColumnType(pool, database, 'notifications', 'recipient_role');
+  if (notifRoleType && notifRoleType.includes('supervisor')) {
+    await pool.query("UPDATE notifications SET recipient_role = 'employee' WHERE recipient_role = 'supervisor'");
+    await pool.query(
+      "ALTER TABLE notifications MODIFY COLUMN recipient_role ENUM('hr', 'employee') NOT NULL DEFAULT 'hr'"
     );
   }
 
@@ -227,6 +237,24 @@ async function migrateExistingSchema(pool, database) {
       "ALTER TABLE leave_requests ADD COLUMN leave_type ENUM('casual', 'sick', 'earned') NOT NULL DEFAULT 'casual' AFTER end_date"
     );
   }
+  if (!(await columnExists(pool, database, 'leave_requests', 'team_leader_id'))) {
+    await pool.query('ALTER TABLE leave_requests ADD COLUMN team_leader_id INT NULL AFTER status');
+    await pool.query(
+      'ALTER TABLE leave_requests ADD CONSTRAINT fk_leave_tl FOREIGN KEY (team_leader_id) REFERENCES users(id) ON DELETE SET NULL'
+    );
+  }
+  if (!(await columnExists(pool, database, 'leave_requests', 'hr_notified'))) {
+    await pool.query('ALTER TABLE leave_requests ADD COLUMN hr_notified TINYINT(1) NOT NULL DEFAULT 0 AFTER review_note');
+  }
+  if (!(await columnExists(pool, database, 'attendance_corrections', 'team_leader_id'))) {
+    await pool.query('ALTER TABLE attendance_corrections ADD COLUMN team_leader_id INT NULL AFTER status');
+    await pool.query(
+      'ALTER TABLE attendance_corrections ADD CONSTRAINT fk_corr_tl FOREIGN KEY (team_leader_id) REFERENCES users(id) ON DELETE SET NULL'
+    );
+  }
+  if (!(await columnExists(pool, database, 'attendance_corrections', 'hr_notified'))) {
+    await pool.query('ALTER TABLE attendance_corrections ADD COLUMN hr_notified TINYINT(1) NOT NULL DEFAULT 0 AFTER review_note');
+  }
 }
 
 export async function initDatabase() {
@@ -265,7 +293,9 @@ export async function initDatabase() {
       department VARCHAR(120) DEFAULT 'Engineering',
       designation VARCHAR(120) DEFAULT '',
       phone VARCHAR(30) DEFAULT '',
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      reporting_to INT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      CONSTRAINT fk_users_reporting_to FOREIGN KEY (reporting_to) REFERENCES users(id) ON DELETE SET NULL
     )
   `);
 
@@ -405,6 +435,28 @@ export async function initDatabase() {
     )
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS permission_requests (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      employee_id INT NOT NULL,
+      team_leader_id INT NULL,
+      request_date DATE NOT NULL,
+      permission_type VARCHAR(80) NOT NULL,
+      from_time VARCHAR(5) NULL,
+      to_time VARCHAR(5) NULL,
+      reason TEXT NOT NULL,
+      status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+      decision_by INT NULL,
+      decision_note VARCHAR(255) DEFAULT '',
+      hr_notified TINYINT(1) NOT NULL DEFAULT 0,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      decided_at TIMESTAMP NULL,
+      CONSTRAINT fk_perm_employee FOREIGN KEY (employee_id) REFERENCES users(id) ON DELETE CASCADE,
+      CONSTRAINT fk_perm_tl FOREIGN KEY (team_leader_id) REFERENCES users(id) ON DELETE SET NULL,
+      CONSTRAINT fk_perm_decider FOREIGN KEY (decision_by) REFERENCES users(id) ON DELETE SET NULL
+    )
+  `);
+
   await migrateExistingSchema(pool, database);
 
   // Seed default upcoming holidays if empty
@@ -455,6 +507,41 @@ export async function initDatabase() {
   const [rows] = await pool.query('SELECT COUNT(*) AS count FROM users');
   if (rows[0].count === 0) {
     await seedDatabase(pool);
+  }
+
+  // Ensure a default Team Leader (YY-109) exists and Engineering employees report to them if unassigned
+  const [tlRows] = await pool.query(
+    "SELECT id FROM users WHERE LOWER(employee_code) = 'yy-109' OR LOWER(email) = 'priya@company.com' LIMIT 1"
+  );
+  let defaultTlId = tlRows[0]?.id || null;
+  if (!defaultTlId) {
+    const tlHash = hashPassword('admin123');
+    const [tlInsert] = await pool.execute(
+      `INSERT INTO users
+        (name, email, password_hash, role, employee_code, department, designation, phone, shift_name, employment_status, joining_date, date_of_birth)
+       VALUES (?, ?, ?, 'employee', ?, ?, ?, ?, ?, 'active', ?, ?)`,
+      [
+        'Priya Deshmukh',
+        'priya@company.com',
+        tlHash,
+        'YY-109',
+        'Engineering',
+        'Team Leader',
+        '+91 98101 11209',
+        'General',
+        '2023-06-10',
+        '1993-05-14',
+      ]
+    );
+    defaultTlId = tlInsert.insertId;
+  }
+  if (defaultTlId) {
+    await pool.execute(
+      `UPDATE users
+       SET reporting_to = ?
+       WHERE role = 'employee' AND id != ? AND reporting_to IS NULL AND employee_code IN ('YY-101', 'YY-102', 'YY-105')`,
+      [defaultTlId, defaultTlId]
+    );
   }
 
   return pool;
