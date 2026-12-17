@@ -90,6 +90,15 @@ export const api = {
     }),
   getDashboardStats: (days = 14) => request(`/api/dashboard/stats?days=${days}`),
   getEmployees: (date) => request(`/api/employees${date ? `?date=${encodeURIComponent(date)}` : ''}`),
+  getPermissions: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return request(`/api/permissions${qs ? `?${qs}` : ''}`);
+  },
+  getOrgLeaders: () => request('/api/org/leaders'),
+  createPermission: (payload) =>
+    request('/api/permissions', { method: 'POST', body: JSON.stringify(payload) }),
+  decidePermission: (id, payload) =>
+    request(`/api/permissions/${id}/decision`, { method: 'PATCH', body: JSON.stringify(payload) }),
   getEmployeeDetails: (idOrCode, month) =>
     request(
       `/api/employees/${encodeURIComponent(idOrCode)}/details${
@@ -123,7 +132,13 @@ export const api = {
     request(`/api/notifications/${id}/read`, { method: 'PATCH' }),
   markAllNotificationsRead: () =>
     request('/api/notifications/read-all', { method: 'PATCH' }),
-  getLeaves: (status) => request(`/api/leaves${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  getLeaves: (arg) => {
+    const params = typeof arg === 'string' ? { status: arg } : arg || {};
+    const qs = new URLSearchParams(
+      Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))
+    ).toString();
+    return request(`/api/leaves${qs ? `?${qs}` : ''}`);
+  },
   applyLeave: (payload) =>
     request('/api/leaves', {
       method: 'POST',
@@ -134,8 +149,13 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ status, reviewNote }),
     }),
-  getAttendanceCorrections: (status) =>
-    request(`/api/attendance-corrections${status ? `?status=${encodeURIComponent(status)}` : ''}`),
+  getAttendanceCorrections: (arg) => {
+    const params = typeof arg === 'string' ? { status: arg } : arg || {};
+    const qs = new URLSearchParams(
+      Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''))
+    ).toString();
+    return request(`/api/attendance-corrections${qs ? `?${qs}` : ''}`);
+  },
   createAttendanceCorrection: (payload) =>
     request('/api/attendance-corrections', {
       method: 'POST',

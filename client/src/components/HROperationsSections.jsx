@@ -280,24 +280,30 @@ export default function HROperationsSections({
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-600 truncate">{lv.reason}</p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={reviewingId === lv.id}
-                      onClick={() => handleQuickLeave(lv.id, 'approved')}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold disabled:opacity-50"
-                    >
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      disabled={reviewingId === lv.id}
-                      onClick={() => handleQuickLeave(lv.id, 'rejected')}
-                      className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold disabled:opacity-50"
-                    >
-                      Reject
-                    </button>
-                  </div>
+                  {lv.team_leader_id ? (
+                    <div className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-semibold inline-block">
+                      Awaiting TL ({lv.team_leader_name || 'Assigned TL'})
+                    </div>
+                  ) : (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={reviewingId === lv.id}
+                        onClick={() => handleQuickLeave(lv.id, 'approved')}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold disabled:opacity-50"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        type="button"
+                        disabled={reviewingId === lv.id}
+                        onClick={() => handleQuickLeave(lv.id, 'rejected')}
+                        className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold disabled:opacity-50"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

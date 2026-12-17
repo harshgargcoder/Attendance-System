@@ -21,6 +21,7 @@ function todayISO() {
 export default function GatePassesView({ user, onSelectEmployee }) {
   const isHR = user.role === 'hr';
   const [records, setRecords] = useState([]);
+  const [gatePassRequests, setGatePassRequests] = useState([]);
   const [employees, setEmployees] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -46,12 +47,16 @@ export default function GatePassesView({ user, onSelectEmployee }) {
     setLoading(true);
     setError('');
     try {
-      const [attRes, empRes] = await Promise.all([
+      const [attRes, empRes, permRes] = await Promise.all([
         api.getAttendance(),
         isHR ? api.getEmployees() : Promise.resolve({ employees: [] }),
+        api.getPermissions().catch(() => ({ permissions: [] })),
       ]);
       const allAtt = attRes.records || [];
       setRecords(allAtt.filter((r) => r.gate_pass_out));
+      setGatePassRequests(
+        (permRes.permissions || []).filter((p) => p.permission_type === 'Gate Pass')
+      );
       if (isHR) {
         const emps = empRes.employees || [];
         setEmployees(emps);
@@ -85,30 +90,33 @@ export default function GatePassesView({ user, onSelectEmployee }) {
     setError('');
     setSuccess('');
     try {
-      const payload = {
-        date: isHR ? gpDate : todayISO(),
-        gatePassOut: gpOut || undefined,
-        gatePassIn: gpIn || undefined,
-        gatePassReason: gpReason,
-        gatePassApprovedBy: gpApprovedBy,
-      };
       if (isHR) {
-        payload.employeeId = Number(selectedEmpId);
-      } else {
-        const now = new Date();
-        const fallbackIn = `${String(now.getHours()).padStart(2, '0')}:${String(
-          now.getMinutes()
-        ).padStart(2, '0')}`;
-        payload.status = 'present';
-        payload.entryTime = todayEntryTime || fallbackIn;
-      }
-      await api.markAttendance(payload);
-      setSuccess('Gate pass saved successfully.');
-      if (isHR) {
+        const payload = {
+          date: gpDate,
+          gatePassOut: gpOut || undefined,
+          gatePassIn: gpIn || undefined,
+          gatePassReason: gpReason,
+          gatePassApprovedBy: gpApprovedBy,
+          employeeId: Number(selectedEmpId),
+        };
+        await api.markAttendance(payload);
+        setSuccess('Gate pass saved successfully.');
         setGpOut('');
         setGpIn('');
         setGpReason('');
         setShowForm(false);
+      } else {
+        await api.createPermission({
+          requestDate: todayISO(),
+          permissionType: 'Gate Pass',
+          fromTime: gpOut,
+          toTime: gpIn || null,
+          reason: gpReason.trim(),
+        });
+        setSuccess('Gate pass approval raised and sent to your Team Leader.');
+        setGpOut('');
+        setGpIn('');
+        setGpReason('');
       }
       await loadData();
     } catch (err) {
@@ -354,19 +362,32 @@ export default function GatePassesView({ user, onSelectEmployee }) {
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
               />
             </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                Approved By *
-              </label>
-              <input
-                type="text"
-                required
-                value={gpApprovedBy}
-                onChange={(e) => setGpApprovedBy(e.target.value)}
-                placeholder="Personal name"
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
-              />
-            </div>
+            {isHR ? (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Approved By *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={gpApprovedBy}
+                  onChange={(e) => setGpApprovedBy(e.target.value)}
+                  placeholder="Personal name"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Team Leader
+                </label>
+                <div className="w-full px-3 py-2 rounded-xl border border-amber-200 bg-amber-50/70 text-xs font-bold text-amber-900 truncate">
+                  {user?.reporting_to_name
+                    ? `${user.reporting_to_name}${user.reporting_to_code ? ` (${user.reporting_to_code})` : ''}`
+                    : 'Not Assigned'}
+                </div>
+              </div>
+            )}
             <div className={isHR ? 'sm:col-span-2 lg:col-span-5' : 'sm:col-span-2 lg:col-span-2'}>
               <label className="block text-[11px] font-semibold text-slate-600 mb-1">
                 Reason *
@@ -385,10 +406,50 @@ export default function GatePassesView({ user, onSelectEmployee }) {
               disabled={saving}
               className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm disabled:opacity-60"
             >
-              {saving ? 'Saving...' : 'Save Gate Pass'}
+              {saving ? 'Submitting...' : isHR ? 'Save Gate Pass' : 'Raise Approval'}
             </button>
           </div>
         </form>
+      )}
+
+      {/* Gate Pass Approval Requests (Employee -> Team Leader -> HR Notification) */}
+      {gatePassRequests.length > 0 && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900">
+              Gate Pass Approval Requests ({gatePassRequests.length})
+            </h3>
+            <span className="text-[11px] text-slate-500">Team Leader Approval · HR Notified on Decision</span>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {gatePassRequests.map((req) => (
+              <div key={req.id} className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-slate-900">
+                    {isHR && req.employee_name ? `${req.employee_name} (${req.employee_code || ''}) · ` : ''}
+                    {String(req.request_date).slice(0, 10)} · {req.from_time || '--'} – {req.to_time || '--'}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">{req.reason}</p>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Team Leader: {req.team_leader_name || 'Not Assigned'}
+                    {req.decision_note ? ` · Note: ${req.decision_note}` : ''}
+                  </p>
+                </div>
+                <span
+                  className={`self-start sm:self-center px-2.5 py-0.5 rounded-full text-[11px] font-bold capitalize ${
+                    req.status === 'approved'
+                      ? 'bg-emerald-100 text-emerald-700'
+                      : req.status === 'rejected'
+                        ? 'bg-rose-100 text-rose-700'
+                        : 'bg-amber-100 text-amber-700'
+                  }`}
+                >
+                  {req.status}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {/* Filter & Search Bar */}

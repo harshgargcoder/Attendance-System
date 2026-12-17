@@ -916,6 +916,11 @@ export default function AttendanceView({
                                   >
                                     {emp.employee_code || 'N/A'}
                                   </button>
+                                  {(emp.is_team_leader || /\b(team\s*lead(er)?|tl)\b/i.test(emp.designation || '')) && (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-bold">
+                                      ★ TL
+                                    </span>
+                                  )}
                                 </div>
                                 <p className="text-[11px] text-slate-500">
                                   {emp.designation || emp.shift_name || 'Employee'}
@@ -1230,10 +1235,13 @@ export default function AttendanceView({
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">My Attendance &amp; Gate Pass</h2>
+        <h2 className="text-xl font-bold text-slate-900">
+          {filterGatePassOnly ? 'My Gate Passes' : 'My Attendance'}
+        </h2>
         <p className="text-sm text-slate-500">
-          Morning Entry (09:00 AM) → Gate Pass (if any) → Exit Time (05:30 PM) · 30 min/month late
-          allowed · &lt;= 4 hrs = Half Day
+          {filterGatePassOnly
+            ? 'Log Gate Pass Out, Gate Pass In, Reason, and Approver for stepping out during office hours.'
+            : 'Morning Entry (09:00 AM) → Exit Time (05:30 PM) · 30 min/month late allowed · <= 4 hrs = Half Day'}
         </p>
       </div>
 
@@ -1298,87 +1306,93 @@ export default function AttendanceView({
 
         {!lockedAbsentByHR && (
           <form onSubmit={handleEmployeeTimeSubmit} className="space-y-4">
-            {/* 1. Morning Entry */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                1. Morning Entry Time (Shift 09:00 AM — marks Present)
-              </label>
-              <input
-                type="time"
-                required
-                value={entryTime}
-                onChange={(e) => setEntryTime(e.target.value)}
-                className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
+            {/* 1. Morning Entry (only in My Attendance) */}
+            {!filterGatePassOnly && (
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  1. Morning Entry Time (Shift 09:00 AM — marks Present)
+                </label>
+                <input
+                  type="time"
+                  required
+                  value={entryTime}
+                  onChange={(e) => setEntryTime(e.target.value)}
+                  className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            )}
 
-            {/* 2. Gate Pass */}
-            <div className="pt-2 border-t border-slate-100 space-y-2">
-              <p className="text-xs font-semibold text-slate-600">
-                2. Gate Pass (fill only if stepping out during office hours)
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                    Gate Pass Out
-                  </label>
-                  <input
-                    type="time"
-                    value={gatePassOut}
-                    onChange={(e) => setGatePassOut(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                    Gate Pass In
-                  </label>
-                  <input
-                    type="time"
-                    value={gatePassIn}
-                    onChange={(e) => setGatePassIn(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                    Gate Pass Reason
-                  </label>
-                  <input
-                    type="text"
-                    value={gatePassReason}
-                    onChange={(e) => setGatePassReason(e.target.value)}
-                    placeholder="Urgent / personal work..."
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                    Approved By (Personal Name)
-                  </label>
-                  <input
-                    type="text"
-                    value={gatePassApprovedBy}
-                    onChange={(e) => setGatePassApprovedBy(e.target.value)}
-                    placeholder="Manager / HR name..."
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+            {/* Gate Pass (only in Gate Passes tab) */}
+            {filterGatePassOnly && (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-slate-600">
+                  Gate Pass (fill when stepping out during office hours)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Gate Pass Out
+                    </label>
+                    <input
+                      type="time"
+                      value={gatePassOut}
+                      onChange={(e) => setGatePassOut(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Gate Pass In
+                    </label>
+                    <input
+                      type="time"
+                      value={gatePassIn}
+                      onChange={(e) => setGatePassIn(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Gate Pass Reason
+                    </label>
+                    <input
+                      type="text"
+                      value={gatePassReason}
+                      onChange={(e) => setGatePassReason(e.target.value)}
+                      placeholder="Urgent / personal work..."
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                      Approved By (Personal Name)
+                    </label>
+                    <input
+                      type="text"
+                      value={gatePassApprovedBy}
+                      onChange={(e) => setGatePassApprovedBy(e.target.value)}
+                      placeholder="Manager / HR name..."
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* 3. Exit Time */}
-            <div className="pt-2 border-t border-slate-100">
-              <label className="block text-xs font-semibold text-slate-600 mb-1">
-                3. Exit Time (fill when office time completes — 05:30 PM)
-              </label>
-              <input
-                type="time"
-                value={exitTime}
-                onChange={(e) => setExitTime(e.target.value)}
-                className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-            </div>
+            {/* 2. Exit Time (only in My Attendance) */}
+            {!filterGatePassOnly && (
+              <div className="pt-2 border-t border-slate-100">
+                <label className="block text-xs font-semibold text-slate-600 mb-1">
+                  2. Exit Time (fill when office time completes — 05:30 PM)
+                </label>
+                <input
+                  type="time"
+                  value={exitTime}
+                  onChange={(e) => setExitTime(e.target.value)}
+                  className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            )}
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
               <div className="flex flex-wrap gap-3 text-xs">

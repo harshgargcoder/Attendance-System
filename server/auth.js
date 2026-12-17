@@ -70,6 +70,10 @@ export function verifyToken(token) {
   }
 }
 
+export function isTeamLeaderDesignation(designation) {
+  return /\b(team\s*lead(er)?|tl)\b/i.test(String(designation || ''));
+}
+
 export function requireAuth(pool) {
   return async (req, res, next) => {
     try {
@@ -83,13 +87,21 @@ export function requireAuth(pool) {
         return res.status(401).json({ error: 'Invalid or expired token' });
       }
       const [rows] = await pool.execute(
-        'SELECT id, name, email, role, employee_code, department, designation, phone FROM users WHERE id = ?',
+        `SELECT u.id, u.name, u.email, u.role, u.employee_code, u.department, u.designation, u.phone, u.reporting_to,
+                tl.name AS reporting_to_name, tl.employee_code AS reporting_to_code,
+                EXISTS(SELECT 1 FROM users m WHERE m.reporting_to = u.id) AS has_team_members
+         FROM users u
+         LEFT JOIN users tl ON tl.id = u.reporting_to
+         WHERE u.id = ?`,
         [decoded.sub]
       );
       const user = rows[0];
       if (!user) {
         return res.status(401).json({ error: 'User no longer exists' });
       }
+      user.is_team_leader =
+        user.role === 'employee' &&
+        (isTeamLeaderDesignation(user.designation) || Boolean(user.has_team_members));
       req.user = user;
       next();
     } catch (err) {

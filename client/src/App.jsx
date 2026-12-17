@@ -352,6 +352,7 @@ export default function App() {
   }
 
   const isHR = user.role === 'hr';
+  const isTeamLeader = !isHR && Boolean(user.is_team_leader);
 
   const baseHrItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'MAIN' },
@@ -378,6 +379,9 @@ export default function App() {
     ? orderedHrItems.filter((item) => !hiddenMenuIds.includes(item.id))
     : [
         { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'MAIN' },
+        ...(isTeamLeader
+          ? [{ id: 'team_requests', label: 'Team Permissions', icon: Users, group: 'MAIN' }]
+          : []),
         { id: 'attendance', label: 'My Attendance', icon: ClipboardCheck, group: 'MAIN' },
         { id: 'gatepasses', label: 'Gate Passes', icon: DoorOpen, group: 'MAIN' },
         { id: 'leaves', label: 'Leaves', icon: CalendarClock, group: 'MAIN' },
@@ -674,11 +678,15 @@ export default function App() {
                 <p className="text-sm font-bold text-slate-900 truncate">{user.name}</p>
                 <p className="text-xs text-slate-500 truncate">{user.email}</p>
                 <span
-                  className={`inline-block mt-1 text-[11px] px-2 py-0.5 rounded-full font-semibold ${
-                    isHR ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'
+                  className={`inline-block mt-1 text-[11px] px-2 py-0.5 rounded-full font-bold ${
+                    isHR
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : isTeamLeader
+                        ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                        : 'bg-emerald-100 text-emerald-700'
                   }`}
                 >
-                  {isHR ? 'HR' : 'Employee'}
+                  {isHR ? '★ HR' : isTeamLeader ? '★ Team Leader' : 'Employee'}
                   {user.employee_code ? ` · ${user.employee_code}` : ''}
                 </span>
               </div>
@@ -769,7 +777,7 @@ export default function App() {
           <div>
             <h1 className="font-bold text-sm text-slate-900 leading-none">HRAMS</h1>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              {user.name} ({isHR ? 'HR' : user.employee_code || 'Employee'})
+              {user.name} ({isHR ? 'HR' : isTeamLeader ? `Team Leader · ${user.employee_code || ''}` : user.employee_code || 'Employee'})
             </p>
           </div>
         </div>
@@ -960,11 +968,15 @@ export default function App() {
               >
                 <span className="text-xs font-semibold text-slate-700">{user.name}</span>
                 <span
-                  className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
-                    isHR ? 'bg-indigo-100 text-indigo-700' : 'bg-emerald-100 text-emerald-700'
+                  className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold ${
+                    isHR
+                      ? 'bg-indigo-600 text-white shadow-sm'
+                      : isTeamLeader
+                        ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                        : 'bg-emerald-100 text-emerald-700'
                   }`}
                 >
-                  {isHR ? 'HR' : user.employee_code || 'Employee'}
+                  {isHR ? '★ HR' : isTeamLeader ? `★ TL · ${user.employee_code || ''}` : user.employee_code || 'Employee'}
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
               </button>
@@ -1095,7 +1107,7 @@ export default function App() {
             />
           )}
           {!isHR &&
-            ['requests', 'shift_schedule', 'reports', 'documents', 'notifications', 'support'].includes(
+            ['team_requests', 'requests', 'shift_schedule', 'reports', 'documents', 'notifications', 'support'].includes(
               activeTab
             ) && (
               <EmployeeWorkspaceViews

@@ -72,7 +72,7 @@ export default function EmployeeManagementView() {
     phone: '',
     dateOfBirth: '',
     gender: 'Male',
-    empRole: 'Supervisor',
+    empRole: 'Employee',
     joiningDate: new Date().toISOString().slice(0, 10),
     employmentType: 'Full Time',
     shiftName: 'General (09:00 - 17:30)',
@@ -258,6 +258,7 @@ export default function EmployeeManagementView() {
       phone: emp.phone || '',
       joiningDate: emp.joining_date || '',
       employmentStatus: emp.employment_status || 'active',
+      reportingTo: emp.reporting_to ? String(emp.reporting_to) : '',
     });
   };
 
@@ -295,6 +296,8 @@ export default function EmployeeManagementView() {
         dateOfBirth: newEmp.dateOfBirth || null,
         shiftName: newEmp.shiftName,
         employmentStatus: newEmp.employmentStatus,
+        role: 'employee',
+        reportingTo: newEmp.reportingTo ? Number(newEmp.reportingTo) : null,
       });
       setMessage(
         `Added ${res.employee.name} (${res.employee.employee_code}). Employee can now log in with password "${newEmp.password}".`
@@ -570,9 +573,10 @@ export default function EmployeeManagementView() {
                         ? 'on_leave'
                         : emp.employment_status || 'active';
 
+                      const isTL = emp.is_team_leader || /\b(team\s*lead(er)?|tl)\b/i.test(emp.designation || '');
                       return (
                         <Fragment key={emp.id}>
-                          <tr className="hover:bg-slate-50/60">
+                          <tr className={isTL ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-slate-50/60'}>
                             <td className="py-3 px-4">
                               <div className="flex items-center gap-2.5">
                                 <button
@@ -588,11 +592,19 @@ export default function EmployeeManagementView() {
                                     type="button"
                                     onClick={() => setSelectedEmpId(emp.id)}
                                     title={`Open ${emp.name} details`}
-                                    className="font-bold text-slate-900 hover:text-indigo-700 hover:underline cursor-pointer text-left"
+                                    className="font-bold text-slate-900 hover:text-indigo-700 hover:underline cursor-pointer text-left inline-flex items-center gap-1.5"
                                   >
-                                    {emp.name}
+                                    <span>{emp.name}</span>
+                                    {isTL && (
+                                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-300 font-bold">
+                                        ★ Team Leader
+                                      </span>
+                                    )}
                                   </button>
-                                  <p className="text-[11px] text-slate-500">{emp.email}</p>
+                                  <p className="text-[11px] text-slate-500">
+                                    {emp.email}
+                                    {emp.reporting_to_name ? ` · Reports to ${emp.reporting_to_name}` : ''}
+                                  </p>
                                 </div>
                               </div>
                             </td>
@@ -741,6 +753,28 @@ export default function EmployeeManagementView() {
                                       }
                                       className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
                                     />
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                                      Reporting To (Team Leader)
+                                    </label>
+                                    <select
+                                      value={editForm.reportingTo || ''}
+                                      onChange={(e) =>
+                                        setEditForm({ ...editForm, reportingTo: e.target.value })
+                                      }
+                                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                                    >
+                                      <option value="">None / Unassigned</option>
+                                      {employees
+                                        .filter((candidate) => candidate.id !== emp.id)
+                                        .map((candidate) => (
+                                          <option key={candidate.id} value={candidate.id}>
+                                            {candidate.name} ({candidate.employee_code})
+                                            {candidate.designation ? ` — ${candidate.designation}` : ''}
+                                          </option>
+                                        ))}
+                                    </select>
                                   </div>
                                   <div>
                                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">
@@ -937,11 +971,7 @@ export default function EmployeeManagementView() {
                     onChange={(e) => setNewEmp({ ...newEmp, empRole: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option>Employee</option>
-                    <option>Supervisor</option>
-                    <option>Team Leader</option>
-                    <option>Manager</option>
-                    <option>Department Head</option>
+                    <option value="Employee">Employee</option>
                   </select>
                 </div>
                 <div>
@@ -1100,17 +1130,18 @@ export default function EmployeeManagementView() {
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                  Reporting To (Optional)
+                  Reporting To / Team Leader (Optional)
                 </label>
                 <select
                   value={newEmp.reportingTo}
                   onChange={(e) => setNewEmp({ ...newEmp, reportingTo: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
                 >
-                  <option value="">Select employee</option>
+                  <option value="">Select Team Leader</option>
                   {employees.map((emp) => (
-                    <option key={emp.id} value={emp.employee_code}>
+                    <option key={emp.id} value={emp.id}>
                       {emp.name} ({emp.employee_code})
+                      {emp.designation ? ` — ${emp.designation}` : ''}
                     </option>
                   ))}
                 </select>

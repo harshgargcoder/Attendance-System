@@ -540,7 +540,7 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
             <StatCard
               title="Pending Approvals"
               value={summary.pendingLeaves}
-              subtitle="Awaiting HR action"
+              subtitle="Pending TL / HR review"
               icon={ClipboardList}
               accent="indigo"
             />

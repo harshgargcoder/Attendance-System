@@ -12,6 +12,7 @@ import {
   verifyToken,
   requireAuth,
   requireHR,
+  isTeamLeaderDesignation,
 } from './auth.js';
 
 const sseClients = new Set();
@@ -90,7 +91,12 @@ app.post('/api/auth/login', async (req, res) => {
       return res.status(400).json({ error: 'Employee code/email and password are required' });
     }
     const [rows] = await pool.execute(
-      'SELECT id, name, email, password_hash, role, employee_code, department, designation, phone FROM users WHERE LOWER(email) = LOWER(?) OR LOWER(employee_code) = LOWER(?)',
+      `SELECT u.id, u.name, u.email, u.password_hash, u.role, u.employee_code, u.department, u.designation, u.phone, u.reporting_to,
+              tl.name AS reporting_to_name, tl.employee_code AS reporting_to_code,
+              EXISTS(SELECT 1 FROM users m WHERE m.reporting_to = u.id) AS has_team_members
+       FROM users u
+       LEFT JOIN users tl ON tl.id = u.reporting_to
+       WHERE LOWER(u.email) = LOWER(?) OR LOWER(u.employee_code) = LOWER(?)`,
       [loginId, loginId]
     );
     const user = rows[0];
@@ -98,6 +104,10 @@ app.post('/api/auth/login', async (req, res) => {
     if (!user || !verifyPassword(String(password), user.password_hash)) {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
+
+    user.is_team_leader =
+      user.role === 'employee' &&
+      (isTeamLeaderDesignation(user.designation) || Boolean(user.has_team_members));
 
     const token = signToken(user);
     const { password_hash: _ignored, ...safeUser } = user;
@@ -257,6 +267,8 @@ app.post('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
       dateOfBirth = null,
       shiftName = 'General (09:00 - 17:30)',
       employmentStatus = 'active',
+      role = 'employee',
+      reportingTo = null,
     } = req.body || {};
 
     if (!name || !email || !employeeCode) {
@@ -268,6 +280,20 @@ app.post('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
 
     const cleanEmail = String(email).trim().toLowerCase();
     const cleanCode = String(employeeCode).trim().toUpperCase();
+    const cleanRole = 'employee';
+    const cleanReportingTo =
+      reportingTo !== null && reportingTo !== undefined && String(reportingTo).trim() !== ''
+        ? Number(reportingTo)
+        : null;
+    if (cleanReportingTo !== null && (Number.isNaN(cleanReportingTo) || cleanReportingTo <= 0)) {
+      return res.status(400).json({ error: 'Invalid Team Leader user ID' });
+    }
+    if (cleanReportingTo !== null) {
+      const [tlCheck] = await pool.execute("SELECT id FROM users WHERE id = ? AND role = 'employee'", [cleanReportingTo]);
+      if (tlCheck.length === 0) {
+        return res.status(400).json({ error: 'Selected Team Leader does not exist' });
+      }
+    }
 
     const [dupEmail] = await pool.execute('SELECT id FROM users WHERE LOWER(email) = LOWER(?)', [
       cleanEmail,
@@ -290,12 +316,13 @@ app.post('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
 
     const [info] = await pool.execute(
       `INSERT INTO users
-        (name, email, password_hash, role, employee_code, department, designation, phone, shift_name, employment_status, joining_date, date_of_birth)
-       VALUES (?, ?, ?, 'employee', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (name, email, password_hash, role, employee_code, department, designation, phone, shift_name, employment_status, joining_date, date_of_birth, reporting_to)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         String(name).trim(),
         cleanEmail,
         hashPassword(String(password)),
+        cleanRole,
         cleanCode,
         String(department).trim() || 'Engineering',
         String(designation || '').trim(),
@@ -304,11 +331,12 @@ app.post('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
         cleanStatus,
         joiningDate || null,
         dateOfBirth || null,
+        cleanReportingTo,
       ]
     );
 
     const [rows] = await pool.execute(
-      'SELECT id, name, email, role, employee_code, department, designation, phone, shift_name, employment_status, joining_date, date_of_birth FROM users WHERE id = ?',
+      'SELECT id, name, email, role, employee_code, department, designation, phone, shift_name, employment_status, joining_date, date_of_birth, reporting_to FROM users WHERE id = ?',
       [info.insertId]
     );
     res.status(201).json({ employee: rows[0] });
@@ -378,6 +406,8 @@ app.patch('/api/employees/:id', requireAuth(pool), requireHR, async (req, res) =
       joiningDate,
       employmentStatus,
       shiftName,
+      role,
+      reportingTo,
     } = req.body || {};
 
     const [existingRows] = await pool.execute(
@@ -393,10 +423,27 @@ app.patch('/api/employees/:id', requireAuth(pool), requireHR, async (req, res) =
       employmentStatus && ['active', 'resigned', 'inactive'].includes(employmentStatus)
         ? employmentStatus
         : existing.employment_status || 'active';
+    const nextRole = 'employee';
+    let nextReportingTo = existing.reporting_to ?? null;
+    if (reportingTo !== undefined) {
+      if (reportingTo === null || String(reportingTo).trim() === '') {
+        nextReportingTo = null;
+      } else {
+        const parsedRep = Number(reportingTo);
+        if (Number.isNaN(parsedRep) || parsedRep <= 0 || parsedRep === empId) {
+          return res.status(400).json({ error: 'Invalid Team Leader' });
+        }
+        const [tlCheck] = await pool.execute("SELECT id FROM users WHERE id = ? AND role = 'employee'", [parsedRep]);
+        if (tlCheck.length === 0) {
+          return res.status(400).json({ error: 'Selected Team Leader does not exist' });
+        }
+        nextReportingTo = parsedRep;
+      }
+    }
 
     await pool.execute(
       `UPDATE users
-       SET name = ?, email = ?, department = ?, designation = ?, phone = ?, joining_date = ?, employment_status = ?, shift_name = ?
+       SET name = ?, email = ?, department = ?, designation = ?, phone = ?, joining_date = ?, employment_status = ?, shift_name = ?, role = ?, reporting_to = ?
        WHERE id = ?`,
       [
         name !== undefined ? String(name).trim() : existing.name,
@@ -407,11 +454,13 @@ app.patch('/api/employees/:id', requireAuth(pool), requireHR, async (req, res) =
         joiningDate !== undefined ? joiningDate || null : existing.joining_date,
         nextStatus,
         shiftName !== undefined ? String(shiftName).trim() : existing.shift_name,
+        nextRole,
+        nextReportingTo,
         empId,
       ]
     );
     const [rows] = await pool.execute(
-      'SELECT id, name, email, role, employee_code, department, designation, phone, joining_date, employment_status, shift_name FROM users WHERE id = ?',
+      'SELECT id, name, email, role, employee_code, department, designation, phone, joining_date, employment_status, shift_name, reporting_to FROM users WHERE id = ?',
       [empId]
     );
     res.json({ employee: rows[0] });
@@ -429,10 +478,14 @@ app.get('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
         u.id,
         u.name,
         u.email,
+        u.role,
         u.employee_code,
         u.department,
         u.designation,
         u.phone,
+        u.reporting_to,
+        sup.name AS reporting_to_name,
+        sup.employee_code AS reporting_to_code,
         COALESCE(u.employment_status, 'active') AS employment_status,
         u.joining_date,
         COALESCE(u.shift_name, 'General (09:00 - 17:30)') AS shift_name,
@@ -458,8 +511,10 @@ app.get('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
         (SELECT COUNT(*) FROM attendance WHERE employee_id = u.id AND status = 'present') AS present_count,
         (SELECT COUNT(*) FROM attendance WHERE employee_id = u.id AND status = 'half_day') AS half_day_count,
         (SELECT COUNT(*) FROM attendance WHERE employee_id = u.id) AS total_count,
-        (SELECT COALESCE(SUM(late_minutes), 0) FROM attendance WHERE employee_id = u.id AND DATE_FORMAT(date, '%Y-%m') = ?) AS monthly_late_minutes
+        (SELECT COALESCE(SUM(late_minutes), 0) FROM attendance WHERE employee_id = u.id AND DATE_FORMAT(date, '%Y-%m') = ?) AS monthly_late_minutes,
+        EXISTS(SELECT 1 FROM users m WHERE m.reporting_to = u.id) AS has_team_members
       FROM users u
+      LEFT JOIN users sup ON sup.id = u.reporting_to
       LEFT JOIN attendance a ON a.employee_id = u.id AND a.date = ?
       WHERE u.role = 'employee'
       ORDER BY u.employee_code ASC, u.name ASC`,
@@ -477,6 +532,7 @@ app.get('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
         const monthlyLate = Number(e.monthly_late_minutes || 0);
         return {
           ...e,
+          is_team_leader: Boolean(isTeamLeaderDesignation(e.designation) || e.has_team_members),
           on_leave_today: Boolean(e.on_leave_today),
           present_count: present,
           half_day_count: halfDay,
@@ -495,6 +551,35 @@ app.get('/api/employees', requireAuth(pool), requireHR, async (req, res) => {
   }
 });
 
+// Highlighted HR & Team Leaders directory visible to all authenticated users
+app.get('/api/org/leaders', requireAuth(pool), async (_req, res) => {
+  try {
+    const [hrRows] = await pool.execute(
+      `SELECT id, name, email, role, employee_code, department, designation
+       FROM users
+       WHERE role = 'hr'
+       ORDER BY id ASC`
+    );
+    const [empRows] = await pool.execute(
+      `SELECT u.id, u.name, u.email, u.role, u.employee_code, u.department, u.designation,
+              (SELECT COUNT(*) FROM users m WHERE m.reporting_to = u.id) AS team_size
+       FROM users u
+       WHERE u.role = 'employee' AND COALESCE(u.employment_status, 'active') = 'active'
+       ORDER BY u.employee_code ASC, u.name ASC`
+    );
+    const teamLeaders = empRows
+      .filter((u) => isTeamLeaderDesignation(u.designation) || Number(u.team_size || 0) > 0)
+      .map((u) => ({
+        ...u,
+        team_size: Number(u.team_size || 0),
+        is_team_leader: true,
+      }));
+    res.json({ hr: hrRows, teamLeaders });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/employees/:id/details', requireAuth(pool), requireHR, async (req, res) => {
   try {
     const idOrCode = String(req.params.id || '').trim();
@@ -505,8 +590,8 @@ app.get('/api/employees/:id/details', requireAuth(pool), requireHR, async (req, 
     const isNumeric = /^\d+$/.test(idOrCode);
     const [empRows] = await pool.execute(
       isNumeric
-        ? "SELECT id, name, email, employee_code, department, designation, phone, created_at FROM users WHERE id = ? AND role = 'employee'"
-        : "SELECT id, name, email, employee_code, department, designation, phone, created_at FROM users WHERE LOWER(employee_code) = LOWER(?) AND role = 'employee'",
+        ? "SELECT id, name, email, role, employee_code, department, designation, phone, shift_name, employment_status, joining_date, date_of_birth, reporting_to, created_at FROM users WHERE id = ? AND role = 'employee'"
+        : "SELECT id, name, email, role, employee_code, department, designation, phone, shift_name, employment_status, joining_date, date_of_birth, reporting_to, created_at FROM users WHERE LOWER(employee_code) = LOWER(?) AND role = 'employee'",
       [idOrCode]
     );
     const employee = empRows[0];
@@ -690,13 +775,230 @@ app.post('/api/employees/:id/adjustments', requireAuth(pool), requireHR, async (
   }
 });
 
-// -------------------- Attendance --------------------
+// -------------------- Permission Requests (Employee -> Team Leader -> HR Notification) --------------------
+app.get('/api/permissions', requireAuth(pool), async (req, res) => {
+  try {
+    const scope = String(req.query.scope || '').toLowerCase();
+    const statusFilter = req.query.status ? String(req.query.status).toLowerCase() : null;
+
+    let query = `
+      SELECT p.*,
+        e.name AS employee_name,
+        e.employee_code AS employee_code,
+        e.department AS department,
+        e.designation AS employee_designation,
+        tl.name AS team_leader_name,
+        tl.employee_code AS team_leader_code,
+        d.name AS decision_by_name,
+        d.employee_code AS decision_by_code
+      FROM permission_requests p
+      JOIN users e ON e.id = p.employee_id
+      LEFT JOIN users tl ON tl.id = p.team_leader_id
+      LEFT JOIN users d ON d.id = p.decision_by
+      WHERE 1=1
+    `;
+    const params = [];
+
+    if (req.user.role === 'hr') {
+      // HR can monitor all permission requests across the company
+    } else if (scope === 'team') {
+      if (!req.user.is_team_leader) {
+        return res.status(403).json({ error: 'Team Leader access required for team permission requests' });
+      }
+      query += ' AND p.team_leader_id = ?';
+      params.push(req.user.id);
+    } else {
+      query += ' AND p.employee_id = ?';
+      params.push(req.user.id);
+    }
+
+    if (statusFilter && ['pending', 'approved', 'rejected'].includes(statusFilter)) {
+      query += ' AND p.status = ?';
+      params.push(statusFilter);
+    }
+
+    query += " ORDER BY CASE WHEN p.status = 'pending' THEN 0 ELSE 1 END, p.created_at DESC LIMIT 200";
+    const [permissions] = await pool.execute(query, params);
+    res.json({ permissions });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/permissions', requireAuth(pool), async (req, res) => {
+  try {
+    if (req.user.role === 'hr') {
+      return res.status(403).json({ error: 'Employees raise permission requests; HR monitors decisions' });
+    }
+    const {
+      requestDate,
+      permissionType = 'Short Leave / Gate Pass',
+      fromTime = null,
+      toTime = null,
+      reason = '',
+    } = req.body || {};
+
+    if (!requestDate || !String(reason).trim()) {
+      return res.status(400).json({ error: 'Request date and reason are required' });
+    }
+
+    const [empRows] = await pool.execute('SELECT id, reporting_to FROM users WHERE id = ?', [req.user.id]);
+    const emp = empRows[0];
+    if (!emp || !emp.reporting_to) {
+      return res.status(400).json({
+        error: 'No Team Leader is assigned to your profile. Please contact HR to assign a Team Leader.',
+      });
+    }
+
+    const cleanFrom = fromTime ? String(fromTime).slice(0, 5) : null;
+    const cleanTo = toTime ? String(toTime).slice(0, 5) : null;
+
+    const [info] = await pool.execute(
+      `INSERT INTO permission_requests
+        (employee_id, team_leader_id, request_date, permission_type, from_time, to_time, reason, status, hr_notified)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0)`,
+      [
+        req.user.id,
+        emp.reporting_to,
+        String(requestDate),
+        String(permissionType).trim() || 'Permission',
+        cleanFrom,
+        cleanTo,
+        String(reason).trim(),
+      ]
+    );
+
+    const [rows] = await pool.execute(
+      `SELECT p.*,
+        e.name AS employee_name, e.employee_code,
+        tl.name AS team_leader_name, tl.employee_code AS team_leader_code
+       FROM permission_requests p
+       JOIN users e ON e.id = p.employee_id
+       LEFT JOIN users tl ON tl.id = p.team_leader_id
+       WHERE p.id = ?`,
+      [info.insertId]
+    );
+
+    // Note: HR is intentionally NOT notified here; HR is notified ONLY after Team Leader decision.
+    res.status(201).json({ permission: rows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.patch('/api/permissions/:id/decision', requireAuth(pool), async (req, res) => {
+  try {
+    const permId = Number(req.params.id);
+    const { status, decisionNote = '' } = req.body || {};
+
+    if (!['approved', 'rejected'].includes(status)) {
+      return res.status(400).json({ error: 'Decision status must be approved or rejected' });
+    }
+
+    const [existingRows] = await pool.execute(
+      `SELECT p.*, e.name AS employee_name, e.employee_code
+       FROM permission_requests p
+       JOIN users e ON e.id = p.employee_id
+       WHERE p.id = ?`,
+      [permId]
+    );
+    if (existingRows.length === 0) {
+      return res.status(404).json({ error: 'Permission request not found' });
+    }
+    const perm = existingRows[0];
+
+    if (req.user.role !== 'employee' || !req.user.is_team_leader || Number(perm.team_leader_id) !== Number(req.user.id)) {
+      return res.status(403).json({
+        error: 'Only the assigned Team Leader can approve or reject this permission request',
+      });
+    }
+
+    if (perm.status !== 'pending' || Number(perm.hr_notified) === 1) {
+      return res.status(409).json({ error: 'This permission request has already been decided' });
+    }
+
+    const cleanNote = String(decisionNote || '').trim().slice(0, 255);
+    const [upd] = await pool.execute(
+      `UPDATE permission_requests
+       SET status = ?, decision_by = ?, decision_note = ?, decided_at = CURRENT_TIMESTAMP, hr_notified = 1
+       WHERE id = ? AND status = 'pending' AND hr_notified = 0`,
+      [status, req.user.id, cleanNote, permId]
+    );
+
+    if (upd.affectedRows === 0) {
+      return res.status(409).json({ error: 'This permission request has already been decided' });
+    }
+
+    if (status === 'approved' && perm.permission_type === 'Gate Pass' && perm.from_time) {
+      const reqDateStr = formatDateISO(new Date(perm.request_date));
+      await pool.execute(
+        `INSERT INTO attendance
+          (employee_id, date, status, entry_time, gate_pass_out, gate_pass_in, gate_pass_reason, gate_pass_approved_by, marked_by, marked_by_role, note)
+         VALUES (?, ?, 'present', ?, ?, ?, ?, ?, ?, 'employee', ?)
+         ON DUPLICATE KEY UPDATE
+           gate_pass_out = VALUES(gate_pass_out),
+           gate_pass_in = COALESCE(VALUES(gate_pass_in), gate_pass_in),
+           gate_pass_reason = VALUES(gate_pass_reason),
+           gate_pass_approved_by = VALUES(gate_pass_approved_by)`,
+        [
+          perm.employee_id,
+          reqDateStr,
+          perm.from_time,
+          perm.from_time,
+          perm.to_time || null,
+          String(perm.reason || '').slice(0, 255),
+          `${req.user.name} (${req.user.employee_code || 'TL'})`,
+          req.user.id,
+          'Gate pass approved by Team Leader',
+        ]
+      );
+    }
+
+    const decisionLabel = status === 'approved' ? 'Approved' : 'Rejected';
+    const notifTitle = `Permission ${decisionLabel}: ${perm.employee_name} (${perm.employee_code || 'EMP'})`;
+    const notifMessage =
+      `Team Leader ${req.user.name} (${req.user.employee_code || 'TL'}) ${status} ${perm.permission_type} for ${perm.employee_name} on ${formatDateISO(new Date(perm.request_date))}.` +
+      (cleanNote ? ` Note: ${cleanNote}` : '');
+
+    await pool.execute(
+      `INSERT INTO notifications
+        (recipient_role, employee_id, type, title, message, late_minutes, monthly_late_total, is_read)
+       VALUES ('hr', ?, 'info', ?, ?, 0, 0, 0)`,
+      [perm.employee_id, notifTitle, notifMessage]
+    );
+
+    broadcastToHR({
+      type: 'permission_decided',
+      status,
+      employeeName: perm.employee_name,
+      teamLeaderName: req.user.name,
+    });
+
+    const [updatedRows] = await pool.execute(
+      `SELECT p.*,
+        e.name AS employee_name, e.employee_code, e.department,
+        tl.name AS team_leader_name, tl.employee_code AS team_leader_code,
+        d.name AS decision_by_name, d.employee_code AS decision_by_code
+       FROM permission_requests p
+       JOIN users e ON e.id = p.employee_id
+       LEFT JOIN users tl ON tl.id = p.team_leader_id
+       LEFT JOIN users d ON d.id = p.decision_by
+       WHERE p.id = ?`,
+      [permId]
+    );
+
+    res.json({ permission: updatedRows[0] });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/attendance', requireAuth(pool), async (req, res) => {
   try {
     const date = req.query.date ? String(req.query.date) : null;
     const employeeIdParam = req.query.employeeId ? Number(req.query.employeeId) : null;
 
-    if (req.user.role === 'employee') {
+    if (req.user.role !== 'hr') {
       const [rows] = date
         ? await pool.execute(
             `SELECT a.*, u.name AS employee_name, u.employee_code, m.name AS marked_by_name
@@ -785,7 +1087,7 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
     const targetEmployeeId = employeeId ? Number(employeeId) : req.user.id;
 
     let targetEmployee = req.user;
-    if (req.user.role === 'employee') {
+    if (req.user.role !== 'hr') {
       if (targetEmployeeId !== req.user.id) {
         return res.status(403).json({ error: 'Employees can only mark their own attendance' });
       }
@@ -814,7 +1116,7 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
     const existing = existingRows[0];
 
     if (
-      req.user.role === 'employee' &&
+      req.user.role !== 'hr' &&
       existing &&
       existing.marked_by_role === 'hr' &&
       existing.status === 'absent'
@@ -903,7 +1205,7 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
         });
       }
 
-      if (req.user.role === 'employee' && !finalEntryTime) {
+      if (req.user.role !== 'hr' && !finalEntryTime) {
         return res.status(400).json({ error: 'Entry time is required (e.g. 09:01)' });
       }
 
@@ -926,7 +1228,7 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
           workedMinutes = exitMins - entryMins;
           if (workedMinutes <= HALF_DAY_MAX_MINUTES) {
             finalStatus = 'half_day';
-          } else if (finalStatus === 'half_day' && req.user.role === 'employee') {
+          } else if (finalStatus === 'half_day' && req.user.role !== 'hr') {
             finalStatus = 'present';
           }
         }
@@ -963,9 +1265,9 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
     }
 
     const effectiveMarkerRole =
-      existing?.marked_by_role === 'hr' && req.user.role === 'employee' ? 'hr' : req.user.role;
+      existing?.marked_by_role === 'hr' && req.user.role !== 'hr' ? 'hr' : req.user.role;
     const effectiveMarkerId =
-      existing?.marked_by_role === 'hr' && req.user.role === 'employee'
+      existing?.marked_by_role === 'hr' && req.user.role !== 'hr'
         ? existing.marked_by
         : req.user.id;
 
@@ -1034,8 +1336,8 @@ app.post('/api/attendance/mark', requireAuth(pool), async (req, res) => {
 
     const monthlyLateSummary = await getMonthlyLateSummary(pool, targetEmployeeId, targetDate);
 
-    // Notify HR when an employee logs a late entry or exits with a half day
-    if (req.user.role === 'employee') {
+    // Notify HR when an employee or supervisor logs a late entry or exits with a half day
+    if (req.user.role !== 'hr') {
       const entryChanged = entryTime && entryTime !== existing?.entry_time;
       const exitChanged = exitTime && exitTime !== existing?.exit_time;
 
@@ -1344,21 +1646,33 @@ app.patch('/api/notifications/:id/read', requireAuth(pool), requireHR, async (re
 // -------------------- Leave Requests --------------------
 app.get('/api/leaves', requireAuth(pool), async (req, res) => {
   try {
+    const scope = String(req.query.scope || '').toLowerCase();
     const statusFilter = req.query.status ? String(req.query.status) : null;
     let query = `
       SELECT l.*,
         e.name AS employee_name,
         e.employee_code AS employee_code,
         e.email AS employee_email,
+        tl.name AS team_leader_name,
+        tl.employee_code AS team_leader_code,
         r.name AS reviewed_by_name
       FROM leave_requests l
       JOIN users e ON e.id = l.employee_id
+      LEFT JOIN users tl ON tl.id = l.team_leader_id
       LEFT JOIN users r ON r.id = l.reviewed_by
       WHERE 1=1
     `;
     const params = [];
 
-    if (req.user.role === 'employee') {
+    if (req.user.role === 'hr') {
+      // HR sees all leaves
+    } else if (scope === 'team') {
+      if (!req.user.is_team_leader) {
+        return res.status(403).json({ error: 'Team Leader access required for team leave requests' });
+      }
+      query += ' AND l.team_leader_id = ?';
+      params.push(req.user.id);
+    } else {
       query += ' AND l.employee_id = ?';
       params.push(req.user.id);
     }
@@ -1386,28 +1700,36 @@ app.post('/api/leaves', requireAuth(pool), async (req, res) => {
     }
     const cleanType = ['casual', 'sick', 'earned'].includes(leaveType) ? leaveType : 'casual';
 
+    const [empRows] = await pool.execute('SELECT reporting_to FROM users WHERE id = ?', [req.user.id]);
+    const teamLeaderId = empRows[0]?.reporting_to || null;
+
     const [info] = await pool.execute(
-      `INSERT INTO leave_requests (employee_id, start_date, end_date, leave_type, reason, status)
-       VALUES (?, ?, ?, ?, ?, 'pending')`,
-      [req.user.id, String(startDate), String(endDate), cleanType, String(reason).trim()]
+      `INSERT INTO leave_requests (employee_id, team_leader_id, start_date, end_date, leave_type, reason, status, hr_notified)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', 0)`,
+      [req.user.id, teamLeaderId, String(startDate), String(endDate), cleanType, String(reason).trim()]
     );
 
     const [leaves] = await pool.execute(
-      `SELECT l.*, e.name AS employee_name, e.employee_code AS employee_code
+      `SELECT l.*, e.name AS employee_name, e.employee_code AS employee_code,
+              tl.name AS team_leader_name, tl.employee_code AS team_leader_code
        FROM leave_requests l
        JOIN users e ON e.id = l.employee_id
+       LEFT JOIN users tl ON tl.id = l.team_leader_id
        WHERE l.id = ?`,
       [info.insertId]
     );
 
-    broadcastToHR({ type: 'leave_applied', employeeName: req.user.name });
+    // Notify HR immediately only if no Team Leader is assigned; otherwise HR is notified after TL decision.
+    if (!teamLeaderId) {
+      broadcastToHR({ type: 'leave_applied', employeeName: req.user.name });
+    }
     res.status(201).json({ leave: leaves[0] });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.patch('/api/leaves/:id/review', requireAuth(pool), requireHR, async (req, res) => {
+app.patch('/api/leaves/:id/review', requireAuth(pool), async (req, res) => {
   try {
     const leaveId = Number(req.params.id);
     const { status, reviewNote = '' } = req.body || {};
@@ -1415,22 +1737,70 @@ app.patch('/api/leaves/:id/review', requireAuth(pool), requireHR, async (req, re
       return res.status(400).json({ error: 'Review status must be approved or rejected' });
     }
 
-    const [existingRows] = await pool.execute('SELECT * FROM leave_requests WHERE id = ?', [leaveId]);
+    const [existingRows] = await pool.execute(
+      `SELECT l.*, e.name AS employee_name, e.employee_code
+       FROM leave_requests l
+       JOIN users e ON e.id = l.employee_id
+       WHERE l.id = ?`,
+      [leaveId]
+    );
     if (existingRows.length === 0) {
       return res.status(404).json({ error: 'Leave request not found' });
     }
+    const leave = existingRows[0];
 
-    await pool.execute(
+    if (leave.team_leader_id) {
+      if (
+        req.user.role !== 'employee' ||
+        !req.user.is_team_leader ||
+        Number(leave.team_leader_id) !== Number(req.user.id)
+      ) {
+        return res.status(403).json({
+          error: 'Only the assigned Team Leader can approve or reject this leave request',
+        });
+      }
+    } else if (req.user.role !== 'hr') {
+      return res.status(403).json({ error: 'HR access required for this action' });
+    }
+
+    if (leave.status !== 'pending') {
+      return res.status(409).json({ error: 'Leave request has already been decided' });
+    }
+
+    const cleanNote = String(reviewNote || '').trim().slice(0, 255);
+    const [upd] = await pool.execute(
       `UPDATE leave_requests
-       SET status = ?, reviewed_by = ?, review_note = ?, reviewed_at = CURRENT_TIMESTAMP
-       WHERE id = ?`,
-      [status, req.user.id, String(reviewNote || '').trim(), leaveId]
+       SET status = ?, reviewed_by = ?, review_note = ?, reviewed_at = CURRENT_TIMESTAMP, hr_notified = ?
+       WHERE id = ? AND status = 'pending'`,
+      [status, req.user.id, cleanNote, leave.team_leader_id ? 1 : 0, leaveId]
     );
+    if (upd.affectedRows === 0) {
+      return res.status(409).json({ error: 'Leave request has already been decided' });
+    }
+
+    if (leave.team_leader_id) {
+      const decisionLabel = status === 'approved' ? 'Approved' : 'Rejected';
+      const notifTitle = `Leave ${decisionLabel}: ${leave.employee_name} (${leave.employee_code || 'EMP'})`;
+      const notifMessage =
+        `Team Leader ${req.user.name} (${req.user.employee_code || 'TL'}) ${status} ${leave.leave_type} leave for ${leave.employee_name} (${formatDateISO(new Date(leave.start_date))} to ${formatDateISO(new Date(leave.end_date))}).` +
+        (cleanNote ? ` Note: ${cleanNote}` : '');
+
+      await pool.execute(
+        `INSERT INTO notifications
+          (recipient_role, employee_id, type, title, message, late_minutes, monthly_late_total, is_read)
+         VALUES ('hr', ?, 'info', ?, ?, 0, 0, 0)`,
+        [leave.employee_id, notifTitle, notifMessage]
+      );
+      broadcastToHR({ type: 'leave_decided', status, employeeName: leave.employee_name });
+    }
 
     const [updatedRows] = await pool.execute(
-      `SELECT l.*, e.name AS employee_name, e.employee_code AS employee_code, r.name AS reviewed_by_name
+      `SELECT l.*, e.name AS employee_name, e.employee_code AS employee_code,
+              tl.name AS team_leader_name, tl.employee_code AS team_leader_code,
+              r.name AS reviewed_by_name
        FROM leave_requests l
        JOIN users e ON e.id = l.employee_id
+       LEFT JOIN users tl ON tl.id = l.team_leader_id
        LEFT JOIN users r ON r.id = l.reviewed_by
        WHERE l.id = ?`,
       [leaveId]
@@ -1445,12 +1815,40 @@ app.patch('/api/leaves/:id/review', requireAuth(pool), requireHR, async (req, re
 // -------------------- Attendance Corrections --------------------
 app.get('/api/attendance-corrections', requireAuth(pool), async (req, res) => {
   try {
+    const scope = String(req.query.scope || '').toLowerCase();
     const statusFilter = req.query.status ? String(req.query.status) : null;
-    if (req.user.role === 'employee') {
+    if (req.user.role !== 'hr') {
+      if (scope === 'team') {
+        if (!req.user.is_team_leader) {
+          return res.status(403).json({ error: 'Team Leader access required for team corrections' });
+        }
+        let teamQuery = `
+          SELECT c.*, e.name AS employee_name, e.employee_code, e.department,
+                 tl.name AS team_leader_name, tl.employee_code AS team_leader_code,
+                 r.name AS reviewed_by_name
+          FROM attendance_corrections c
+          JOIN users e ON e.id = c.employee_id
+          LEFT JOIN users tl ON tl.id = c.team_leader_id
+          LEFT JOIN users r ON r.id = c.reviewed_by
+          WHERE c.team_leader_id = ?
+        `;
+        const teamParams = [req.user.id];
+        if (statusFilter && ['pending', 'approved', 'rejected'].includes(statusFilter)) {
+          teamQuery += ' AND c.status = ?';
+          teamParams.push(statusFilter);
+        }
+        teamQuery += ' ORDER BY c.created_at DESC LIMIT 200';
+        const [rows] = await pool.execute(teamQuery, teamParams);
+        return res.json({ corrections: rows });
+      }
+
       const [rows] = await pool.execute(
-        `SELECT c.*, e.name AS employee_name, e.employee_code, r.name AS reviewed_by_name
+        `SELECT c.*, e.name AS employee_name, e.employee_code,
+                tl.name AS team_leader_name, tl.employee_code AS team_leader_code,
+                r.name AS reviewed_by_name
          FROM attendance_corrections c
          JOIN users e ON e.id = c.employee_id
+         LEFT JOIN users tl ON tl.id = c.team_leader_id
          LEFT JOIN users r ON r.id = c.reviewed_by
          WHERE c.employee_id = ?
          ORDER BY c.created_at DESC`,
@@ -1460,9 +1858,12 @@ app.get('/api/attendance-corrections', requireAuth(pool), async (req, res) => {
     }
 
     let query = `
-      SELECT c.*, e.name AS employee_name, e.employee_code, e.department, r.name AS reviewed_by_name
+      SELECT c.*, e.name AS employee_name, e.employee_code, e.department,
+             tl.name AS team_leader_name, tl.employee_code AS team_leader_code,
+             r.name AS reviewed_by_name
       FROM attendance_corrections c
       JOIN users e ON e.id = c.employee_id
+      LEFT JOIN users tl ON tl.id = c.team_leader_id
       LEFT JOIN users r ON r.id = c.reviewed_by
       WHERE 1=1
     `;
@@ -1496,40 +1897,48 @@ app.post('/api/attendance-corrections', requireAuth(pool), async (req, res) => {
     const cleanEntry = requestedEntry ? String(requestedEntry).slice(0, 5) : null;
     const cleanExit = requestedExit ? String(requestedExit).slice(0, 5) : null;
 
+    const [empRows] = await pool.execute('SELECT reporting_to FROM users WHERE id = ?', [req.user.id]);
+    const teamLeaderId = empRows[0]?.reporting_to || null;
+
     const [info] = await pool.execute(
       `INSERT INTO attendance_corrections
-        (employee_id, date, issue_type, requested_entry, requested_exit, reason, status)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending')`,
-      [req.user.id, String(date), String(issueType), cleanEntry, cleanExit, String(reason).trim()]
+        (employee_id, team_leader_id, date, issue_type, requested_entry, requested_exit, reason, status, hr_notified)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0)`,
+      [req.user.id, teamLeaderId, String(date), String(issueType), cleanEntry, cleanExit, String(reason).trim()]
     );
 
-    await pool.execute(
-      `INSERT INTO notifications
-        (recipient_role, employee_id, type, title, message, late_minutes, monthly_late_total, is_read)
-       VALUES ('hr', ?, 'info', ?, ?, 0, 0, 0)`,
-      [
-        req.user.id,
-        `Attendance Correction Request: ${req.user.name} (${req.user.employee_code || 'EMP'})`,
-        `${req.user.name} requested a correction for ${date} (${issueType}): ${String(reason).trim()}`,
-      ]
-    );
+    // Notify HR immediately only if no Team Leader is assigned; otherwise HR is notified after TL decision.
+    if (!teamLeaderId) {
+      await pool.execute(
+        `INSERT INTO notifications
+          (recipient_role, employee_id, type, title, message, late_minutes, monthly_late_total, is_read)
+         VALUES ('hr', ?, 'info', ?, ?, 0, 0, 0)`,
+        [
+          req.user.id,
+          `Attendance Correction Request: ${req.user.name} (${req.user.employee_code || 'EMP'})`,
+          `${req.user.name} requested a correction for ${date} (${issueType}): ${String(reason).trim()}`,
+        ]
+      );
+      broadcastToHR({ type: 'attendance_updated', employeeName: req.user.name });
+    }
 
     const [rows] = await pool.execute(
-      `SELECT c.*, e.name AS employee_name, e.employee_code
+      `SELECT c.*, e.name AS employee_name, e.employee_code,
+              tl.name AS team_leader_name, tl.employee_code AS team_leader_code
        FROM attendance_corrections c
        JOIN users e ON e.id = c.employee_id
+       LEFT JOIN users tl ON tl.id = c.team_leader_id
        WHERE c.id = ?`,
       [info.insertId]
     );
 
-    broadcastToHR({ type: 'attendance_updated', employeeName: req.user.name });
     res.status(201).json({ correction: rows[0] });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.patch('/api/attendance-corrections/:id/review', requireAuth(pool), requireHR, async (req, res) => {
+app.patch('/api/attendance-corrections/:id/review', requireAuth(pool), async (req, res) => {
   try {
     const corrId = Number(req.params.id);
     const { status, reviewNote = '' } = req.body || {};
@@ -1537,18 +1946,46 @@ app.patch('/api/attendance-corrections/:id/review', requireAuth(pool), requireHR
       return res.status(400).json({ error: 'Review status must be approved or rejected' });
     }
 
-    const [existing] = await pool.execute('SELECT * FROM attendance_corrections WHERE id = ?', [corrId]);
+    const [existing] = await pool.execute(
+      `SELECT c.*, e.name AS employee_name, e.employee_code
+       FROM attendance_corrections c
+       JOIN users e ON e.id = c.employee_id
+       WHERE c.id = ?`,
+      [corrId]
+    );
     if (existing.length === 0) {
       return res.status(404).json({ error: 'Attendance correction request not found' });
     }
     const corr = existing[0];
 
-    await pool.execute(
+    if (corr.team_leader_id) {
+      if (
+        req.user.role !== 'employee' ||
+        !req.user.is_team_leader ||
+        Number(corr.team_leader_id) !== Number(req.user.id)
+      ) {
+        return res.status(403).json({
+          error: 'Only the assigned Team Leader can approve or reject this correction request',
+        });
+      }
+    } else if (req.user.role !== 'hr') {
+      return res.status(403).json({ error: 'HR access required for this action' });
+    }
+
+    if (corr.status !== 'pending') {
+      return res.status(409).json({ error: 'Attendance correction request has already been decided' });
+    }
+
+    const cleanNote = String(reviewNote || '').trim().slice(0, 255);
+    const [upd] = await pool.execute(
       `UPDATE attendance_corrections
-       SET status = ?, reviewed_by = ?, review_note = ?, reviewed_at = CURRENT_TIMESTAMP
-       WHERE id = ?`,
-      [status, req.user.id, String(reviewNote || '').trim(), corrId]
+       SET status = ?, reviewed_by = ?, review_note = ?, reviewed_at = CURRENT_TIMESTAMP, hr_notified = ?
+       WHERE id = ? AND status = 'pending'`,
+      [status, req.user.id, cleanNote, corr.team_leader_id ? 1 : 0, corrId]
     );
+    if (upd.affectedRows === 0) {
+      return res.status(409).json({ error: 'Attendance correction request has already been decided' });
+    }
 
     if (status === 'approved') {
       const [attRows] = await pool.execute(
@@ -1567,11 +2004,12 @@ app.patch('/api/attendance-corrections/:id/review', requireAuth(pool), requireHR
         entryMins !== null && exitMins !== null && exitMins >= entryMins ? exitMins - entryMins : prev?.worked_minutes ?? null;
       const attStatus = workedMinutes !== null && workedMinutes <= 240 ? 'half_day' : 'present';
       const noteText = `Correction approved (${corr.issue_type}): ${corr.reason}`.slice(0, 250);
+      const markerRole = req.user.role === 'hr' ? 'hr' : 'employee';
 
       await pool.execute(
         `INSERT INTO attendance
           (employee_id, date, status, entry_time, exit_time, late_minutes, worked_minutes, marked_by, marked_by_role, note)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'hr', ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
            status = VALUES(status),
            entry_time = VALUES(entry_time),
@@ -1579,7 +2017,7 @@ app.patch('/api/attendance-corrections/:id/review', requireAuth(pool), requireHR
            late_minutes = VALUES(late_minutes),
            worked_minutes = VALUES(worked_minutes),
            marked_by = VALUES(marked_by),
-           marked_by_role = 'hr',
+           marked_by_role = VALUES(marked_by_role),
            note = VALUES(note)`,
         [
           corr.employee_id,
@@ -1590,17 +2028,37 @@ app.patch('/api/attendance-corrections/:id/review', requireAuth(pool), requireHR
           lateMinutes,
           workedMinutes,
           req.user.id,
+          markerRole,
           noteText,
         ]
       );
+    }
 
+    if (corr.team_leader_id) {
+      const decisionLabel = status === 'approved' ? 'Approved' : 'Rejected';
+      const notifTitle = `Correction ${decisionLabel}: ${corr.employee_name} (${corr.employee_code || 'EMP'})`;
+      const notifMessage =
+        `Team Leader ${req.user.name} (${req.user.employee_code || 'TL'}) ${status} attendance correction (${corr.issue_type}) for ${corr.employee_name} on ${formatDateISO(new Date(corr.date))}.` +
+        (cleanNote ? ` Note: ${cleanNote}` : '');
+
+      await pool.execute(
+        `INSERT INTO notifications
+          (recipient_role, employee_id, type, title, message, late_minutes, monthly_late_total, is_read)
+         VALUES ('hr', ?, 'info', ?, ?, 0, 0, 0)`,
+        [corr.employee_id, notifTitle, notifMessage]
+      );
+      broadcastToHR({ type: 'attendance_updated' });
+    } else if (status === 'approved') {
       broadcastToHR({ type: 'attendance_updated' });
     }
 
     const [updatedRows] = await pool.execute(
-      `SELECT c.*, e.name AS employee_name, e.employee_code, e.department, r.name AS reviewed_by_name
+      `SELECT c.*, e.name AS employee_name, e.employee_code, e.department,
+              tl.name AS team_leader_name, tl.employee_code AS team_leader_code,
+              r.name AS reviewed_by_name
        FROM attendance_corrections c
        JOIN users e ON e.id = c.employee_id
+       LEFT JOIN users tl ON tl.id = c.team_leader_id
        LEFT JOIN users r ON r.id = c.reviewed_by
        WHERE c.id = ?`,
       [corrId]
