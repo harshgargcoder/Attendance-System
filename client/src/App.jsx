@@ -41,6 +41,7 @@ import { api, getToken, setToken } from './api';
 import AuthScreen from './components/AuthScreen';
 import DashboardView from './components/DashboardView';
 import AttendanceView from './components/AttendanceView';
+import GatePassesView from './components/GatePassesView';
 import LeavesView from './components/LeavesView';
 import EmployeeProfileView from './components/EmployeeProfileView';
 import EmployeeWorkspaceViews from './components/EmployeeWorkspaceViews';
@@ -1040,13 +1041,19 @@ export default function App() {
               onSelectEmployee={openEmployeeDetails}
             />
           )}
-          {(activeTab === 'attendance' || activeTab === 'gatepasses') && (
+          {activeTab === 'attendance' && (
             <AttendanceView
-              key={`att-${refreshKey}-${activeTab}`}
+              key={`att-${refreshKey}`}
               user={user}
               selectedEmployeeFromNav={navSelectedEmp}
               onClearNavEmployee={() => setNavSelectedEmp(null)}
-              filterGatePassOnly={activeTab === 'gatepasses'}
+            />
+          )}
+          {activeTab === 'gatepasses' && (
+            <GatePassesView
+              key={`gp-${refreshKey}`}
+              user={user}
+              onSelectEmployee={openEmployeeDetails}
             />
           )}
           {activeTab === 'leaves' && (

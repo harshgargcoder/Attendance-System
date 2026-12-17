@@ -18,7 +18,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { api } from '../api';
-import { isMobileWebView, shareOrDownloadFile } from '../utils/exportFile';
+import { isMobileWebView, shareOrDownloadFile, exportPdfTable } from '../utils/exportFile';
 
 export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
   const [loading, setLoading] = useState(true);
@@ -620,7 +620,22 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
             </button>
             <button
               onClick={() =>
-                handlePrintSlip(
+                isMobileWebView()
+                  ? exportPdfTable({
+                      title: `HRAMS · Monthly Attendance (${reportMonth})`,
+                      subtitle: `${user.name} (${user.employee_code}) · Present: ${presentCount} | Half: ${halfCount} | Absent: ${absentCount} | Late: ${totalLate}m`,
+                      columns: ['Date', 'Status', 'Entry', 'Exit', 'Late', 'Gate Pass'],
+                      rows: monthRecords.map((r) => [
+                        r.date,
+                        r.status,
+                        r.entry_time || '—',
+                        r.exit_time || '—',
+                        `${r.late_minutes || 0}m`,
+                        r.gate_pass_out ? `${r.gate_pass_out}-${r.gate_pass_in || ''}` : '—',
+                      ]),
+                      filename: `${user.employee_code || 'employee'}-${reportMonth}.pdf`,
+                    })
+                  : handlePrintSlip(
                   `Attendance Report - ${reportMonth}`,
                   `<h1>HRAMS · Monthly Attendance Report (${reportMonth})</h1>
                    <p class="sub">${user.name} (${user.employee_code}) · ${user.department || 'Department'}</p>

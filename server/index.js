@@ -343,8 +343,8 @@ app.post('/api/employees/bulk', requireAuth(pool), requireHR, async (req, res) =
         continue;
       }
       await pool.execute(
-        `INSERT INTO users (name, email, password_hash, role, employee_code, department, designation, phone, shift_name, joining_date, employment_status)
-         VALUES (?, ?, ?, 'employee', ?, ?, ?, ?, ?, ?, 'active')`,
+        `INSERT INTO users (name, email, password_hash, role, employee_code, department, designation, phone, shift_name, joining_date, date_of_birth, employment_status)
+         VALUES (?, ?, ?, 'employee', ?, ?, ?, ?, ?, ?, ?, 'active')`,
         [
           name,
           email,
@@ -353,8 +353,9 @@ app.post('/api/employees/bulk', requireAuth(pool), requireHR, async (req, res) =
           String(item.department || 'Engineering').trim(),
           String(item.designation || '').trim(),
           String(item.phone || '').trim(),
-          String(item.shiftName || 'General').trim(),
-          item.joiningDate || formatDateISO(new Date()),
+          String(item.shiftName || item.shift_name || 'General (09:00 - 17:30)').trim(),
+          item.joiningDate || item.joining_date || formatDateISO(new Date()),
+          item.dateOfBirth || item.date_of_birth || null,
         ]
       );
       created++;

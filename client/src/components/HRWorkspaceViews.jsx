@@ -17,7 +17,7 @@ import {
   Search,
 } from 'lucide-react';
 import { api } from '../api';
-import { isMobileWebView, shareOrDownloadFile } from '../utils/exportFile';
+import { isMobileWebView, shareOrDownloadFile, exportPdfTable } from '../utils/exportFile';
 import Pagination from './Pagination';
 import ShiftManagementView from './ShiftManagementView';
 import HolidayCalendarView from './HolidayCalendarView';
@@ -113,8 +113,22 @@ export default function HRWorkspaceViews({ section }) {
         .join('');
       const html = `<html><head><meta charset="utf-8"><title>HRAMS Report</title><style>body{font-family:Arial;padding:24px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left}th{background:#f1f5f9}</style></head><body><h2>HRAMS Report (${data.month})</h2><table><thead><tr><th>Code</th><th>Name</th><th>Dept</th><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Late</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`;
       if (isMobileWebView()) {
-        const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-        await shareOrDownloadFile(blob, `HRAMS-Report-${data.month}.html`, `HRAMS Report (${data.month})`);
+        await exportPdfTable({
+          title: `HRAMS Report (${data.month})`,
+          subtitle: `Department: ${data.department || exportDept}`,
+          columns: ['Code', 'Name', 'Dept', 'Date', 'Status', 'In', 'Out', 'Late'],
+          rows: (data.rows || []).map((r) => [
+            r.employee_code || '',
+            r.name || '',
+            r.department || '',
+            r.date || '',
+            String(r.status || '').toUpperCase(),
+            r.entry_time || '—',
+            r.exit_time || '—',
+            `${r.late_minutes || 0}m`,
+          ]),
+          filename: `HRAMS-Report-${data.month}.pdf`,
+        });
         return;
       }
       const win = window.open('', '_blank', 'width=960,height=700');

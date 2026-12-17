@@ -32,7 +32,7 @@ import {
 import { api, getApiBaseUrl, getToken } from '../api';
 import HROperationsSections from './HROperationsSections';
 import { formatOvertimeLabel } from '../utils/overtime';
-import { shareOrDownloadFile } from '../utils/exportFile';
+import { shareOrDownloadFile, exportPdfTable } from '../utils/exportFile';
 
 const PIE_COLORS = ['#10b981', '#f59e0b', '#f43f5e'];
 const PUNCTUALITY_COLORS = ['#10b981', '#f59e0b', '#f43f5e'];
@@ -179,26 +179,25 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
 
   const handleSharePdfReport = async () => {
     if (!pdfReportData) return;
-    const rowsHtml = (pdfReportData.rows || [])
-      .map(
-        (r) => `
-        <tr>
-          <td>${r.employee_code || ''}</td>
-          <td>${r.name || ''}</td>
-          <td>${r.department || ''}</td>
-          <td>${r.date || ''}</td>
-          <td>${String(r.status || '').toUpperCase()}</td>
-          <td>${r.entry_time || '—'}</td>
-          <td>${r.exit_time || '—'}</td>
-          <td>${r.late_minutes || 0}m</td>
-          <td>${r.gate_pass_out ? `${r.gate_pass_out}–${r.gate_pass_in || '—'} (${r.gate_pass_reason})` : '—'}</td>
-        </tr>`
-      )
-      .join('');
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>HRAMS Report - ${pdfReportData.month}</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#0f172a}h2{margin:0 0 4px}p{margin:0 0 16px;color:#475569;font-size:13px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left}th{background:#f1f5f9;font-weight:bold}</style></head><body><h2>HRAMS — Attendance Report</h2><p>Month: ${pdfReportData.month} | Department: ${pdfReportData.department} | Total Records: ${(pdfReportData.rows || []).length}</p><table><thead><tr><th>Code</th><th>Name</th><th>Department</th><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Late</th><th>Gate Pass</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`;
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const filename = `HRAMS-Report-${pdfReportData.month}-${pdfReportData.department}.html`;
-    await shareOrDownloadFile(blob, filename, `HRAMS Report (${pdfReportData.month})`);
+    await exportPdfTable({
+      title: `HRAMS — Attendance Report (${pdfReportData.month})`,
+      subtitle: `Department: ${pdfReportData.department} · Total Records: ${(pdfReportData.rows || []).length}`,
+      columns: ['Code', 'Name', 'Department', 'Date', 'Status', 'In', 'Out', 'Late', 'Gate Pass'],
+      rows: (pdfReportData.rows || []).map((r) => [
+        r.employee_code || '',
+        r.name || '',
+        r.department || '',
+        r.date || '',
+        String(r.status || '').toUpperCase(),
+        r.entry_time || '—',
+        r.exit_time || '—',
+        `${r.late_minutes || 0}m`,
+        r.gate_pass_out
+          ? `${r.gate_pass_out}-${r.gate_pass_in || '—'} (${r.gate_pass_reason || ''})`
+          : '—',
+      ]),
+      filename: `HRAMS-Report-${pdfReportData.month}-${pdfReportData.department}.pdf`,
+    });
   };
 
   const handleEmployeeTimeSubmit = async (e) => {
@@ -997,14 +996,22 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
                   Department: {pdfReportData.department} · {(pdfReportData.rows || []).length} records
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Excel (.csv)
+                </button>
                 <button
                   type="button"
                   onClick={handleSharePdfReport}
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  Open With / Share
+                  <FileText className="w-3.5 h-3.5" />
+                  Open With PDF
                 </button>
                 <button
                   type="button"
@@ -1012,7 +1019,7 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
                   className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
                 >
                   <FileText className="w-3.5 h-3.5" />
-                  Print / Save PDF
+                  Print
                 </button>
                 <button
                   type="button"

@@ -1,26 +1,44 @@
+import { Capacitor } from '@capacitor/core';
+import { Filesystem, Directory } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = String(reader.result || '');
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      resolve(base64);
+    };
+    reader.onerror = reject;
+    reader.readAsDataURL(blob);
+  });
+}
+
 /**
- * Triggers the native "Open with / Share" sheet on Android & iOS when supported,
- * and falls back to a standard browser download on desktop.
+ * On Android & iOS (Capacitor native): writes the file to Cache and opens
+ * the native "Open with / Share" chooser.
+ * On Desktop Web: triggers a standard browser download.
  */
 export async function shareOrDownloadFile(blob, filename, title = filename) {
-  const file = new File([blob], filename, { type: blob.type || 'application/octet-stream' });
-
-  if (typeof navigator !== 'undefined' && navigator.share) {
-    try {
-      if (!navigator.canShare || navigator.canShare({ files: [file] })) {
-        await navigator.share({
-          title,
-          files: [file],
-        });
-        return 'shared';
-      }
-    } catch (err) {
-      // User cancelled share sheet -> not an error
-      if (err && err.name === 'AbortError') return 'cancelled';
-    }
+  if (Capacitor.isNativePlatform()) {
+    const base64Data = await blobToBase64(blob);
+    const saved = await Filesystem.writeFile({
+      path: filename,
+      data: base64Data,
+      directory: Directory.Cache,
+      recursive: true,
+    });
+    await Share.share({
+      title,
+      url: saved.uri,
+      dialogTitle: `Open ${filename} with`,
+    });
+    return 'shared';
   }
 
-  // Fallback for desktop browsers or WebViews without file-share support
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -35,7 +53,35 @@ export async function shareOrDownloadFile(blob, filename, title = filename) {
   return 'downloaded';
 }
 
+/**
+ * Generates a real .pdf file using jsPDF + autoTable and triggers
+ * native "Open with" on mobile or download on desktop.
+ */
+export async function exportPdfTable({ title, subtitle = '', columns, rows, filename }) {
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+  doc.setFontSize(15);
+  doc.setTextColor(67, 56, 202);
+  doc.text(title, 40, 40);
+  if (subtitle) {
+    doc.setFontSize(10);
+    doc.setTextColor(100, 116, 139);
+    doc.text(subtitle, 40, 58);
+  }
+  autoTable(doc, {
+    startY: subtitle ? 72 : 56,
+    head: [columns],
+    body: rows,
+    styles: { fontSize: 8.5, cellPadding: 5 },
+    headStyles: { fillColor: [79, 70, 229], textColor: 255, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+  });
+  const pdfBlob = doc.output('blob');
+  await shareOrDownloadFile(pdfBlob, filename, title);
+}
+
 export function isMobileWebView() {
   if (typeof window === 'undefined') return false;
-  return Boolean(window.Capacitor?.isNativePlatform?.() || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+  return Boolean(
+    Capacitor.isNativePlatform() || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)
+  );
 }
