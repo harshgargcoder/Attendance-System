@@ -79,6 +79,12 @@ export default function AttendanceView({
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedIds, setSelectedIds] = useState([]);
   const [hrPageSize, setHrPageSize] = useState(10);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
 
   const [selectedEmployeeIdOrCode, setSelectedEmployeeIdOrCode] = useState(
     () => sessionStorage.getItem('hrams_selected_emp_att') || null
@@ -320,6 +326,66 @@ export default function AttendanceView({
     }
   };
 
+  const handlePunchIn = async () => {
+    if (!entryTime) {
+      setError('Please select your Punch In time.');
+      return;
+    }
+    setSavingId('punch_in');
+    setMessage('');
+    setError('');
+    try {
+      const res = await api.markAttendance({
+        date: todayISO(),
+        entryTime,
+      });
+      const rec = res.record;
+      if (rec.late_minutes > 0) {
+        setMessage(`Punch In (${rec.entry_time}) recorded. Marked down ${rec.late_minutes} min late & HR notified.`);
+      } else {
+        setMessage(`Punch In (${rec.entry_time}) recorded successfully!`);
+      }
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handlePunchOut = async () => {
+    if (!exitTime) {
+      setError('Please select your Punch Out time.');
+      return;
+    }
+    setSavingId('punch_out');
+    setMessage('');
+    setError('');
+    try {
+      const res = await api.markAttendance({
+        date: todayISO(),
+        exitTime,
+      });
+      const rec = res.record;
+      if (rec.status === 'absent') {
+        setMessage(
+          `Punch Out (${rec.exit_time}) recorded. Worked ${formatDuration(rec.worked_minutes)} (< 4 hrs without gate pass) — marked as Absent & HR notified.`
+        );
+      } else if (rec.status === 'half_day') {
+        setMessage(
+          `Punch Out (${rec.exit_time}) recorded. Worked ${formatDuration(rec.worked_minutes)} (< 8h 30m) — marked as Half Day & HR notified.`
+        );
+      } else {
+        setMessage(`Punch Out (${rec.exit_time}) recorded successfully!`);
+      }
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const handleEmployeeTimeSubmit = async (e) => {
     e.preventDefault();
     setSavingId('self');
@@ -342,7 +408,7 @@ export default function AttendanceView({
         );
       } else if (rec.status === 'half_day') {
         setMessage(
-          `Exit time (${rec.exit_time}) saved. Worked ${formatDuration(rec.worked_minutes)} (<= 4 hrs) — marked as Half Day & HR notified.`
+          `Exit time (${rec.exit_time}) saved. Worked ${formatDuration(rec.worked_minutes)} (< 8h 30m) — marked as Half Day & HR notified.`
         );
       } else if (rec.late_minutes > 0) {
         setMessage(
@@ -1241,7 +1307,7 @@ export default function AttendanceView({
         <p className="text-sm text-slate-500">
           {filterGatePassOnly
             ? 'Log Gate Pass Out, Gate Pass In, Reason, and Approver for stepping out during office hours.'
-            : 'Morning Entry (09:00 AM) → Exit Time (05:30 PM) · 30 min/month late allowed · <= 4 hrs = Half Day'}
+            : 'Morning Entry (09:00 AM) → Exit Time (05:30 PM) · > 4h & < 8h 30m = Half Day · < 4h (no gate pass) = Absent'}
         </p>
       </div>
 
@@ -1275,6 +1341,58 @@ export default function AttendanceView({
         </div>
       )}
 
+      {/* Employee Monthly & Overall Attendance Summary Card */}
+      {!filterGatePassOnly && (() => {
+        const allRecs = records || [];
+        const ovPresent = allRecs.filter((r) => r.status === 'present').length;
+        const ovHalf = allRecs.filter((r) => r.status === 'half_day').length;
+        const ovAbsent = allRecs.filter((r) => r.status === 'absent').length;
+        const ovRate =
+          allRecs.length > 0
+            ? Math.round(((ovPresent + ovHalf * 0.5) / allRecs.length) * 100)
+            : 0;
+
+        const mRecs = allRecs.filter((r) => String(r.date || '').slice(0, 7) === calendarMonth);
+        const mPresent = mRecs.filter((r) => r.status === 'present').length;
+        const mHalf = mRecs.filter((r) => r.status === 'half_day').length;
+        const mAbsent = mRecs.filter((r) => r.status === 'absent').length;
+        const mRate =
+          mRecs.length > 0
+            ? Math.round(((mPresent + mHalf * 0.5) / mRecs.length) * 100)
+            : 0;
+
+        return (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-slate-700">Monthly Attendance</span>
+                  <input
+                    type="month"
+                    value={calendarMonth}
+                    onChange={(e) => setCalendarMonth(e.target.value)}
+                    className="px-2 py-0.5 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-700 bg-slate-50"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {mPresent} Full · {mHalf} Half · {mAbsent} Absent ({mRecs.length} days)
+                </p>
+              </div>
+              <span className="text-2xl font-bold text-indigo-600">{mRate}%</span>
+            </div>
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold text-slate-700">Overall Attendance</p>
+                <p className="text-[11px] text-slate-500 mt-1">
+                  {ovPresent} Full · {ovHalf} Half · {ovAbsent} Absent ({allRecs.length} days)
+                </p>
+              </div>
+              <span className="text-2xl font-bold text-emerald-600">{ovRate}%</span>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Employee Check-In / Gate Pass / Exit Card */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -1304,151 +1422,220 @@ export default function AttendanceView({
           )}
         </div>
 
-        {!lockedAbsentByHR && (
-          <form onSubmit={handleEmployeeTimeSubmit} className="space-y-4">
-            {/* 1. Morning Entry (only in My Attendance) */}
-            {!filterGatePassOnly && (
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  1. Morning Entry Time (Shift 09:00 AM — marks Present)
-                </label>
-                <input
-                  type="time"
-                  required
-                  value={entryTime}
-                  onChange={(e) => setEntryTime(e.target.value)}
-                  className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-            )}
+        {!lockedAbsentByHR && (() => {
+          const nowDt = new Date(nowTick);
+          const past10AM = nowDt.getHours() >= 10;
+          const past630PM = nowDt.getHours() > 18 || (nowDt.getHours() === 18 && nowDt.getMinutes() >= 30);
+          const hasPunchedIn = Boolean(todayRecord?.entry_time);
+          const hasPunchedOut = Boolean(todayRecord?.exit_time);
 
-            {/* Gate Pass (only in Gate Passes tab) */}
-            {filterGatePassOnly && (
-              <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-600">
-                  Gate Pass (fill when stepping out during office hours)
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      Gate Pass Out
-                    </label>
+          return (
+            <form onSubmit={handleEmployeeTimeSubmit} className="space-y-4">
+              {/* 1. Punch In (only in My Attendance) */}
+              {!filterGatePassOnly && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-semibold text-slate-600">
+                    1. Punch In Time (09:00 AM – 10:00 AM · marks Present)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
                     <input
                       type="time"
-                      value={gatePassOut}
-                      onChange={(e) => setGatePassOut(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      disabled={hasPunchedIn || past10AM}
+                      value={hasPunchedIn ? todayRecord.entry_time : entryTime}
+                      onChange={(e) => setEntryTime(e.target.value)}
+                      className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
                     />
+                    {hasPunchedIn ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+                        <CheckCircle2 className="w-4 h-4" />
+                        Punched In at {todayRecord.entry_time}
+                      </span>
+                    ) : !past10AM ? (
+                      <button
+                        type="button"
+                        disabled={savingId === 'punch_in'}
+                        onClick={handlePunchIn}
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition disabled:opacity-60"
+                      >
+                        <Check className="w-4 h-4" />
+                        {savingId === 'punch_in' ? 'Punching In...' : 'Punch In'}
+                      </button>
+                    ) : null}
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      Gate Pass In
-                    </label>
-                    <input
-                      type="time"
-                      value={gatePassIn}
-                      onChange={(e) => setGatePassIn(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      Gate Pass Reason
-                    </label>
-                    <input
-                      type="text"
-                      value={gatePassReason}
-                      onChange={(e) => setGatePassReason(e.target.value)}
-                      placeholder="Urgent / personal work..."
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-500 mb-1">
-                      Approved By (Personal Name)
-                    </label>
-                    <input
-                      type="text"
-                      value={gatePassApprovedBy}
-                      onChange={(e) => setGatePassApprovedBy(e.target.value)}
-                      placeholder="Manager / HR name..."
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
+                  {!hasPunchedIn && past10AM && (
+                    <p className="text-[11px] font-medium text-amber-700 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      Punch In window (09:00 AM – 10:00 AM) closed. Please contact HR to add your Punch In time.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Gate Pass (only in Gate Passes tab) */}
+              {filterGatePassOnly && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold text-slate-600">
+                    Gate Pass (fill when stepping out during office hours)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                        Gate Pass Out
+                      </label>
+                      <input
+                        type="time"
+                        value={gatePassOut}
+                        onChange={(e) => setGatePassOut(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                        Gate Pass In
+                      </label>
+                      <input
+                        type="time"
+                        value={gatePassIn}
+                        onChange={(e) => setGatePassIn(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                        Gate Pass Reason
+                      </label>
+                      <input
+                        type="text"
+                        value={gatePassReason}
+                        onChange={(e) => setGatePassReason(e.target.value)}
+                        placeholder="Urgent / personal work..."
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-500 mb-1">
+                        Approved By (Personal Name)
+                      </label>
+                      <input
+                        type="text"
+                        value={gatePassApprovedBy}
+                        onChange={(e) => setGatePassApprovedBy(e.target.value)}
+                        placeholder="Manager / HR name..."
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
                   </div>
                 </div>
-              </div>
-            )}
+              )}
 
-            {/* 2. Exit Time (only in My Attendance) */}
-            {!filterGatePassOnly && (
-              <div className="pt-2 border-t border-slate-100">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  2. Exit Time (fill when office time completes — 05:30 PM)
-                </label>
-                <input
-                  type="time"
-                  value={exitTime}
-                  onChange={(e) => setExitTime(e.target.value)}
-                  className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                />
-              </div>
-            )}
+              {/* 2. Punch Out (only in My Attendance) */}
+              {!filterGatePassOnly && (
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <label className="block text-xs font-semibold text-slate-600">
+                    2. Punch Out Time (05:30 PM – 06:30 PM)
+                  </label>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <input
+                      type="time"
+                      disabled={!hasPunchedIn || hasPunchedOut || past630PM}
+                      value={hasPunchedOut ? todayRecord.exit_time : hasPunchedIn ? exitTime : ''}
+                      onChange={(e) => setExitTime(e.target.value)}
+                      className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
+                    />
+                    {hasPunchedOut ? (
+                      <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+                        <CheckCircle2 className="w-4 h-4" />
+                        Punched Out at {todayRecord.exit_time}
+                      </span>
+                    ) : !past630PM ? (
+                      <button
+                        type="button"
+                        disabled={!hasPunchedIn || !exitTime || savingId === 'punch_out'}
+                        onClick={handlePunchOut}
+                        className="inline-flex items-center justify-center gap-2 px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <Check className="w-4 h-4" />
+                        {savingId === 'punch_out' ? 'Punching Out...' : 'Punch Out'}
+                      </button>
+                    ) : null}
+                  </div>
+                  {!hasPunchedIn && (
+                    <p className="text-[11px] font-medium text-amber-700 flex items-center gap-1">
+                      <Lock className="w-3 h-3 shrink-0" />
+                      Punch Out is locked until your Punch In time is recorded (contact HR to add Punch In if missed).
+                    </p>
+                  )}
+                  {hasPunchedIn && !hasPunchedOut && past630PM && (
+                    <p className="text-[11px] font-medium text-amber-700 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      Punch Out window (05:30 PM – 06:30 PM) closed. HR has been notified — please inform HR tomorrow to add your exit time.
+                    </p>
+                  )}
+                </div>
+              )}
 
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <div className="flex flex-wrap gap-3 text-xs">
-                {previewLate > 0 && (
-                  <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
-                    <AlertCircle className="w-3.5 h-3.5" />
-                    {previewLate} min late (marked down &amp; HR notified)
-                  </span>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap gap-3 text-xs">
+                  {previewLate > 0 && (
+                    <span className="inline-flex items-center gap-1 text-amber-700 font-medium">
+                      <AlertCircle className="w-3.5 h-3.5" />
+                      {previewLate} min late (marked down &amp; HR notified)
+                    </span>
+                  )}
+                  {previewWorked !== null && (
+                    <span
+                      className={`inline-flex items-center gap-1 font-medium ${
+                        previewWorked <= 240 && !gatePassOut
+                          ? 'text-rose-700'
+                          : previewWorked < 510
+                            ? 'text-amber-700'
+                            : 'text-emerald-700'
+                      }`}
+                    >
+                      <Clock className="w-3.5 h-3.5" />
+                      Worked: {formatDuration(previewWorked)}
+                      {previewWorked <= 240 && !gatePassOut
+                        ? ' (< 4 hrs without gate pass → Absent)'
+                        : previewWorked < 510
+                          ? ' (< 8h 30m → Half Day)'
+                          : ''}
+                    </span>
+                  )}
+                </div>
+
+                {filterGatePassOnly && (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEntryTime(todayRecord?.entry_time || currentHHMM());
+                        setExitTime(todayRecord?.exit_time || '');
+                        setGatePassOut(todayRecord?.gate_pass_out || '');
+                        setGatePassIn(todayRecord?.gate_pass_in || '');
+                        setGatePassReason(todayRecord?.gate_pass_reason || '');
+                        setGatePassApprovedBy(todayRecord?.gate_pass_approved_by || '');
+                        setError('');
+                        setMessage('');
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"
+                    >
+                      <X className="w-4 h-4" />
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingId === 'self'}
+                      className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition disabled:opacity-60"
+                    >
+                      <Check className="w-4 h-4" />
+                      {savingId === 'self' ? 'Saving...' : 'Save Gate Pass'}
+                    </button>
+                  </div>
                 )}
-                {previewWorked !== null && (
-                  <span
-                    className={`inline-flex items-center gap-1 font-medium ${
-                      previewWorked <= 240 ? 'text-amber-700' : 'text-emerald-700'
-                    }`}
-                  >
-                    <Clock className="w-3.5 h-3.5" />
-                    Worked: {formatDuration(previewWorked)}
-                    {previewWorked <= 240 ? ' (<= 4 hrs → Half Day)' : ''}
-                  </span>
-                )}
               </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEntryTime(todayRecord?.entry_time || currentHHMM());
-                    setExitTime(todayRecord?.exit_time || '');
-                    setGatePassOut(todayRecord?.gate_pass_out || '');
-                    setGatePassIn(todayRecord?.gate_pass_in || '');
-                    setGatePassReason(todayRecord?.gate_pass_reason || '');
-                    setGatePassApprovedBy(todayRecord?.gate_pass_approved_by || '');
-                    setError('');
-                    setMessage('');
-                  }}
-                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"
-                >
-                  <X className="w-4 h-4" />
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingId === 'self'}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-sm transition disabled:opacity-60"
-                >
-                  <Check className="w-4 h-4" />
-                  {savingId === 'self'
-                    ? 'Saving...'
-                    : todayRecord?.entry_time
-                    ? 'Save / Update Record'
-                    : 'Submit Entry'}
-                </button>
-              </div>
-            </div>
-          </form>
-        )}
+            </form>
+          );
+        })()}
       </div>
 
       {message && (

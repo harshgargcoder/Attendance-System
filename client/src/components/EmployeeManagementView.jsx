@@ -81,6 +81,18 @@ export default function EmployeeManagementView() {
     reportingTo: '',
     remarks: '',
     password: 'admin123',
+    category: 'S',
+    fatherName: '',
+    workingExperience: '',
+    skillLevel: '',
+    qualification: '',
+    address: '',
+    bankDetails: '',
+    salary: '',
+    nationality: 'Indian',
+    maritalStatus: 'Single',
+    document1: '',
+    document2: '',
   };
   const [newEmp, setNewEmp] = useState(defaultNewEmp);
   const [saving, setSaving] = useState(false);
@@ -259,6 +271,19 @@ export default function EmployeeManagementView() {
       joiningDate: emp.joining_date || '',
       employmentStatus: emp.employment_status || 'active',
       reportingTo: emp.reporting_to ? String(emp.reporting_to) : '',
+      category: emp.category || 'S',
+      fatherName: emp.father_name || '',
+      workingExperience: emp.working_experience || '',
+      skillLevel: emp.skill_level || '',
+      qualification: emp.qualification || '',
+      address: emp.address || '',
+      bankDetails: emp.bank_details || '',
+      salary: emp.salary != null ? String(emp.salary) : '',
+      nationality: emp.nationality || 'Indian',
+      gender: emp.gender || '',
+      maritalStatus: emp.marital_status || '',
+      document1: emp.document_1 || '',
+      document2: emp.document_2 || '',
     });
   };
 
@@ -298,6 +323,19 @@ export default function EmployeeManagementView() {
         employmentStatus: newEmp.employmentStatus,
         role: 'employee',
         reportingTo: newEmp.reportingTo ? Number(newEmp.reportingTo) : null,
+        category: newEmp.category || 'S',
+        fatherName: newEmp.fatherName || '',
+        workingExperience: newEmp.workingExperience || '',
+        skillLevel: newEmp.skillLevel || '',
+        qualification: newEmp.qualification || '',
+        address: newEmp.address || '',
+        bankDetails: newEmp.bankDetails || '',
+        salary: Number(newEmp.salary) || 0,
+        nationality: newEmp.nationality || 'Indian',
+        gender: newEmp.gender || '',
+        maritalStatus: newEmp.maritalStatus || '',
+        document1: newEmp.document1 || null,
+        document2: newEmp.document2 || null,
       });
       setMessage(
         `Added ${res.employee.name} (${res.employee.employee_code}). Employee can now log in with password "${newEmp.password}".`
@@ -670,6 +708,21 @@ export default function EmployeeManagementView() {
                                   title="Edit Employee"
                                 >
                                   <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    await api.toggleEmployeeLeft(emp.id, emp.employment_status === 'resigned');
+                                    await loadEmployees();
+                                  }}
+                                  className={`px-2 py-1 rounded-lg text-[10px] font-bold transition ${
+                                    emp.employment_status === 'resigned'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100'
+                                      : 'bg-rose-50 text-rose-700 border border-rose-200 hover:bg-rose-100'
+                                  }`}
+                                  title={emp.employment_status === 'resigned' ? 'Restore Employee' : 'Mark Employee Left'}
+                                >
+                                  {emp.employment_status === 'resigned' ? 'RESTORE' : 'EMP. LEFT'}
                                 </button>
                               </div>
                             </td>
@@ -1155,6 +1208,128 @@ export default function EmployeeManagementView() {
                   value={newEmp.remarks}
                   onChange={(e) => setNewEmp({ ...newEmp, remarks: e.target.value })}
                   placeholder="Additional notes (e.g. location)"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Category</label>
+                <select
+                  value={newEmp.category}
+                  onChange={(e) => setNewEmp({ ...newEmp, category: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                >
+                  <option value="S">Staff (S)</option>
+                  <option value="W">Worker (W)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Father Name</label>
+                <input
+                  type="text"
+                  value={newEmp.fatherName}
+                  onChange={(e) => setNewEmp({ ...newEmp, fatherName: e.target.value })}
+                  placeholder="Father's name"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Salary (₹/month)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={newEmp.salary}
+                  onChange={(e) => setNewEmp({ ...newEmp, salary: e.target.value })}
+                  placeholder="e.g. 28000"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Working Exp.</label>
+                <input
+                  type="text"
+                  value={newEmp.workingExperience}
+                  onChange={(e) => setNewEmp({ ...newEmp, workingExperience: e.target.value })}
+                  placeholder="e.g. 4 years"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Skill Level During Join</label>
+                <input
+                  type="text"
+                  value={newEmp.skillLevel}
+                  onChange={(e) => setNewEmp({ ...newEmp, skillLevel: e.target.value })}
+                  placeholder="e.g. Skilled / Level 4"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Qualification</label>
+                <input
+                  type="text"
+                  value={newEmp.qualification}
+                  onChange={(e) => setNewEmp({ ...newEmp, qualification: e.target.value })}
+                  placeholder="e.g. B.Tech / Diploma"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Address</label>
+                <input
+                  type="text"
+                  value={newEmp.address}
+                  onChange={(e) => setNewEmp({ ...newEmp, address: e.target.value })}
+                  placeholder="City / Full address"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Bank Details</label>
+                <input
+                  type="text"
+                  value={newEmp.bankDetails}
+                  onChange={(e) => setNewEmp({ ...newEmp, bankDetails: e.target.value })}
+                  placeholder="Bank name / Account"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Nationality</label>
+                <input
+                  type="text"
+                  value={newEmp.nationality}
+                  onChange={(e) => setNewEmp({ ...newEmp, nationality: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Marital Status</label>
+                <select
+                  value={newEmp.maritalStatus}
+                  onChange={(e) => setNewEmp({ ...newEmp, maritalStatus: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                >
+                  <option value="Single">Single</option>
+                  <option value="Married">Married</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Document-1 URL</label>
+                <input
+                  type="text"
+                  value={newEmp.document1}
+                  onChange={(e) => setNewEmp({ ...newEmp, document1: e.target.value })}
+                  placeholder="https://... or doc reference"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Document-2 URL</label>
+                <input
+                  type="text"
+                  value={newEmp.document2}
+                  onChange={(e) => setNewEmp({ ...newEmp, document2: e.target.value })}
+                  placeholder="https://... or doc reference"
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
                 />
               </div>

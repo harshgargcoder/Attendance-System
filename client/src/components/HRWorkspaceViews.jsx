@@ -49,13 +49,20 @@ export default function HRWorkspaceViews({ section }) {
   const [reportTab, setReportTab] = useState('attendance');
   const [reportSearch, setReportSearch] = useState('');
   const [reportPage, setReportPage] = useState(1);
+  const [monthlyReport, setMonthlyReport] = useState(null);
 
   const load = async () => {
     setLoading(true);
     setError('');
     try {
-      const data = await api.getDashboardStats(30);
+      const [data, mRep] = await Promise.all([
+        api.getDashboardStats(30),
+        section === 'reports'
+          ? api.getMonthlyHRReport(exportMonth).catch(() => null)
+          : Promise.resolve(null),
+      ]);
       setStats(data);
+      if (mRep) setMonthlyReport(mRep);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -188,6 +195,8 @@ export default function HRWorkspaceViews({ section }) {
 
   const reportTabs = [
     { id: 'attendance', label: 'Attendance Summary' },
+    { id: 'monthly_grid', label: 'Attendance Report (1–31)' },
+    { id: 'salary_report', label: 'Salary Report' },
     { id: 'department', label: 'Department Report' },
     { id: 'overtime', label: 'Overtime Report' },
     { id: 'late', label: 'Late Arrival Report' },
@@ -211,7 +220,11 @@ export default function HRWorkspaceViews({ section }) {
           <input
             type="month"
             value={exportMonth}
-            onChange={(e) => setExportMonth(e.target.value)}
+            onChange={(e) => {
+              const m = e.target.value;
+              setExportMonth(m);
+              api.getMonthlyHRReport(m).then((r) => setMonthlyReport(r)).catch(() => {});
+            }}
             className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none"
           />
           <select
@@ -629,6 +642,235 @@ export default function HRWorkspaceViews({ section }) {
               <p className="text-lg font-bold">{ops.leaveSummary?.rejected ?? 0}</p>
               <p className="text-xs font-semibold">Rejected</p>
             </div>
+          </div>
+        </div>
+      )}
+
+      {reportTab === 'monthly_grid' && monthlyReport && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Monthly Attendance Report ({monthlyReport.month})
+              </h3>
+              <div className="flex flex-wrap items-center gap-2 mt-1 text-[10px] font-semibold">
+                <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">P Present</span>
+                <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">W Week off</span>
+                <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-700">V Vacation</span>
+                <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-700">H Holiday</span>
+                <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">A Absence</span>
+                <span className="px-1.5 py-0.5 rounded bg-teal-100 text-teal-700">+n OT hrs</span>
+                <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">-n Gate pass hrs</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Print
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-[11px]">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 font-bold">
+                  <th className="py-2 px-2">Sr</th>
+                  <th className="py-2 px-2">ID</th>
+                  <th className="py-2 px-2">Cat</th>
+                  <th className="py-2 px-2 min-w-[130px]">Name</th>
+                  <th className="py-2 px-2">Dept</th>
+                  {(monthlyReport.dayHeaders || []).map((dh) => (
+                    <th key={dh.day} className="py-2 px-1 text-center min-w-[26px]">
+                      <div>{dh.day}</div>
+                      <div className="text-[9px] text-slate-400">{dh.weekday}</div>
+                    </th>
+                  ))}
+                  <th className="py-2 px-2 text-center">Gate Pass</th>
+                  <th className="py-2 px-2 text-center">Holiday</th>
+                  <th className="py-2 px-2 text-center">Working</th>
+                  <th className="py-2 px-2 text-center">Absence</th>
+                  <th className="py-2 px-2 text-center">OT</th>
+                  <th className="py-2 px-2 text-center">+Leave</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(monthlyReport.rows || []).map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50/60">
+                    <td className="py-2 px-2">{r.srNo}</td>
+                    <td className="py-2 px-2 font-semibold">{r.employee_code}</td>
+                    <td className="py-2 px-2">{r.category === 'W' ? 'Worker (W)' : 'Staff (S)'}</td>
+                    <td className="py-2 px-2 font-bold text-slate-900">{r.name}</td>
+                    <td className="py-2 px-2 text-slate-600">{r.department}</td>
+                    {r.days.map((cell, i) => {
+                      const cls =
+                        cell.tone === 'present'
+                          ? 'bg-emerald-50 text-emerald-700'
+                          : cell.tone === 'absent'
+                            ? 'bg-rose-50 text-rose-700'
+                            : cell.tone === 'ot'
+                              ? 'bg-teal-50 text-teal-700'
+                              : cell.tone === 'gp' || cell.tone === 'half'
+                                ? 'bg-amber-50 text-amber-800'
+                                : cell.tone === 'leave'
+                                  ? 'bg-indigo-50 text-indigo-700'
+                                  : cell.tone === 'holiday'
+                                    ? 'bg-sky-50 text-sky-700'
+                                    : cell.tone === 'weekoff'
+                                      ? 'bg-slate-100 text-slate-500'
+                                      : '';
+                      return (
+                        <td key={i} className={`py-1.5 px-1 text-center font-bold border-x border-slate-100 ${cls}`}>
+                          {cell.code}
+                        </td>
+                      );
+                    })}
+                    <td className="py-2 px-2 text-center text-amber-700 font-semibold">
+                      {r.gatePassHours > 0 ? `-${r.gatePassHours}` : 0}
+                    </td>
+                    <td className="py-2 px-2 text-center">{r.holidayDays}</td>
+                    <td className="py-2 px-2 text-center font-bold text-emerald-700">{r.workingDays}</td>
+                    <td className="py-2 px-2 text-center font-bold text-rose-600">{r.absentDays}</td>
+                    <td className="py-2 px-2 text-center font-bold text-teal-700">{r.otHours}</td>
+                    <td className="py-2 px-2 text-center text-indigo-700">{r.leaveDays}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {reportTab === 'salary_report' && monthlyReport && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900">
+              Salary Report ({monthlyReport.month})
+            </h3>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Print
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                  const hdr = [
+                    'SR. NO.',
+                    'EMPLOYEE ID',
+                    'CATEGORY',
+                    'EMPLOYEE NAME',
+                    'FATHER NAME',
+                    'DEPARTMENT',
+                    'SALARY',
+                    'PER DAY',
+                    'PER HRS',
+                    'WORKING DAY',
+                    'OVER TIME',
+                    'ATTENDANCE EXTRA',
+                    'SALARY THIS MONTH (Rs)',
+                    'TOTAL OVER TIME THIS MONTH (Rs)',
+                    'TOTAL SALARY (Rs)',
+                  ];
+                  const lines = [
+                    hdr.map(esc).join(','),
+                    ...(monthlyReport.rows || []).map((r) =>
+                      [
+                        r.srNo,
+                        r.employee_code,
+                        r.category,
+                        r.name,
+                        r.father_name,
+                        r.department,
+                        r.salary,
+                        r.perDay,
+                        r.perHour,
+                        r.workingDays,
+                        r.otHours,
+                        r.attendanceExtra,
+                        r.salaryThisMonth,
+                        r.otPayThisMonth,
+                        r.totalSalary,
+                      ]
+                        .map(esc)
+                        .join(',')
+                    ),
+                  ];
+                  await shareOrDownloadFile(
+                    `salary-report-${monthlyReport.month}.csv`,
+                    lines.join('\r\n'),
+                    'text/csv;charset=utf-8;'
+                  );
+                }}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold"
+              >
+                Download CSV
+              </button>
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold text-slate-600 uppercase">
+                  <th className="py-2.5 px-3">Sr</th>
+                  <th className="py-2.5 px-3">Emp ID</th>
+                  <th className="py-2.5 px-3">Cat</th>
+                  <th className="py-2.5 px-3">Employee Name</th>
+                  <th className="py-2.5 px-3">Father Name</th>
+                  <th className="py-2.5 px-3">Department</th>
+                  <th className="py-2.5 px-3">Salary</th>
+                  <th className="py-2.5 px-3">Per Day</th>
+                  <th className="py-2.5 px-3">Per Hrs</th>
+                  <th className="py-2.5 px-3">Working Day</th>
+                  <th className="py-2.5 px-3">Over Time</th>
+                  <th className="py-2.5 px-3">Extra</th>
+                  <th className="py-2.5 px-3">Salary (Rs)</th>
+                  <th className="py-2.5 px-3">OT Pay (Rs)</th>
+                  <th className="py-2.5 px-3">Total Salary (Rs)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(monthlyReport.rows || []).map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50/60">
+                    <td className="py-2 px-3">{r.srNo}</td>
+                    <td className="py-2 px-3 font-semibold">{r.employee_code}</td>
+                    <td className="py-2 px-3">{r.category === 'W' ? 'Worker (W)' : 'Staff (S)'}</td>
+                    <td className="py-2 px-3 font-bold text-slate-900">{r.name}</td>
+                    <td className="py-2 px-3 text-slate-600">{r.father_name || '—'}</td>
+                    <td className="py-2 px-3 text-slate-600">{r.department}</td>
+                    <td className="py-2 px-3">₹{r.salary.toLocaleString()}</td>
+                    <td className="py-2 px-3">{r.perDay}</td>
+                    <td className="py-2 px-3">{r.perHour}</td>
+                    <td className="py-2 px-3 font-semibold">{r.workingDays}</td>
+                    <td className="py-2 px-3">{r.otHours}</td>
+                    <td className="py-2 px-3">
+                      {r.attendanceExtra > 0 ? (
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 font-bold text-[10px]">
+                          +1d (₹{r.attendanceExtra.toLocaleString()})
+                        </span>
+                      ) : (
+                        0
+                      )}
+                    </td>
+                    <td className="py-2 px-3 font-semibold">₹{r.salaryThisMonth.toLocaleString()}</td>
+                    <td className="py-2 px-3 font-semibold text-teal-700">₹{r.otPayThisMonth.toLocaleString()}</td>
+                    <td className="py-2 px-3 font-bold text-indigo-700">₹{r.totalSalary.toLocaleString()}</td>
+                  </tr>
+                ))}
+                <tr className="bg-slate-50 font-bold border-t-2 border-slate-200">
+                  <td colSpan={14} className="py-2.5 px-3 text-right text-slate-700 uppercase">
+                    Grand Total
+                  </td>
+                  <td className="py-2.5 px-3 text-indigo-800 text-sm">
+                    ₹{Number(monthlyReport.grandTotal || 0).toLocaleString()}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
       )}
