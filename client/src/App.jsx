@@ -230,11 +230,6 @@ export default function App() {
   }, [theme]);
 
   useEffect(() => {
-    const token = getToken();
-    if (!token) {
-      setCheckingAuth(false);
-      return;
-    }
     api
       .me()
       .then((data) => setUser(data.user))
@@ -325,7 +320,8 @@ export default function App() {
     setNavSearch('');
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await api.logout().catch(() => {});
     setToken(null);
     setUser(null);
     sessionStorage.removeItem('hrams_active_tab');

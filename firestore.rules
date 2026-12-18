@@ -1,0 +1,121 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function userDoc(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function isHR() {
+      return isSignedIn() && userDoc(request.auth.uid).role == 'hr';
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isTeamLeaderOf(employeeId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(employeeId))
+        && userDoc(employeeId).reporting_to == request.auth.uid;
+    }
+
+    // Users collection
+    // Public read of minimal lookup by employee_code is avoided; signed-in users can read directory,
+    // and unauthenticated login-by-code uses a dedicated /employee_directory/{code} lookup doc.
+    match /employee_directory/{code} {
+      allow read: if true;
+      allow write: if isSignedIn();
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn();
+      allow update: if isHR() || isOwner(userId);
+      allow delete: if isHR();
+    }
+
+    // Attendance records: doc ID is "{employeeId}_{YYYY-MM-DD}"
+    match /attendance/{docId} {
+      allow read: if isHR()
+        || (isSignedIn() && resource.data.employee_id == request.auth.uid)
+        || (isSignedIn() && isTeamLeaderOf(resource.data.employee_id));
+      allow create, update: if isHR()
+        || (isSignedIn() && request.resource.data.employee_id == request.auth.uid);
+      allow delete: if isHR();
+    }
+
+    // Leave requests
+    match /leave_requests/{docId} {
+      allow read: if isHR()
+        || (isSignedIn() && resource.data.employee_id == request.auth.uid)
+        || (isSignedIn() && resource.data.team_leader_id == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.employee_id == request.auth.uid;
+      allow update: if isHR()
+        || (isSignedIn() && resource.data.team_leader_id == request.auth.uid);
+      allow delete: if isHR();
+    }
+
+    // Attendance corrections
+    match /attendance_corrections/{docId} {
+      allow read: if isHR()
+        || (isSignedIn() && resource.data.employee_id == request.auth.uid)
+        || (isSignedIn() && resource.data.team_leader_id == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.employee_id == request.auth.uid;
+      allow update: if isHR()
+        || (isSignedIn() && resource.data.team_leader_id == request.auth.uid);
+      allow delete: if isHR();
+    }
+
+    // Permission / Gate pass requests
+    match /permission_requests/{docId} {
+      allow read: if isHR()
+        || (isSignedIn() && resource.data.employee_id == request.auth.uid)
+        || (isSignedIn() && resource.data.team_leader_id == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.employee_id == request.auth.uid;
+      allow update: if isHR()
+        || (isSignedIn() && resource.data.team_leader_id == request.auth.uid);
+      allow delete: if isHR();
+    }
+
+    // Notifications
+    match /notifications/{docId} {
+      allow read: if isHR()
+        || (isSignedIn() && resource.data.employee_id == request.auth.uid);
+      allow create: if isSignedIn();
+      allow update: if isHR()
+        || (isSignedIn() && resource.data.employee_id == request.auth.uid);
+      allow delete: if isHR();
+    }
+
+    // HR-only collections
+    match /employee_adjustments/{docId} {
+      allow read: if isHR() || (isSignedIn() && resource.data.employee_id == request.auth.uid);
+      allow write: if isHR();
+    }
+
+    match /salary_increments/{docId} {
+      allow read: if isHR() || (isSignedIn() && resource.data.employee_id == request.auth.uid);
+      allow write: if isHR();
+    }
+
+    // Holidays, Shifts, Company Settings (readable by all signed-in users, writable by HR or initial seed)
+    match /holidays/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isHR() || (isSignedIn() && !exists(/databases/$(database)/documents/company_settings/default));
+    }
+
+    match /shifts/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isHR() || (isSignedIn() && !exists(/databases/$(database)/documents/company_settings/default));
+    }
+
+    match /company_settings/{docId} {
+      allow read: if isSignedIn();
+      allow write: if isHR() || (isSignedIn() && !exists(/databases/$(database)/documents/company_settings/default));
+    }
+  }
+}

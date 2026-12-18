@@ -29,7 +29,7 @@ import {
   Radio,
   X,
 } from 'lucide-react';
-import { api, getApiBaseUrl, getToken } from '../api';
+import { api, subscribeRealtimeEvents } from '../api';
 import HROperationsSections from './HROperationsSections';
 import HRAnalyticsSection from './HRAnalyticsSection';
 import { formatOvertimeLabel } from '../utils/overtime';
@@ -122,27 +122,17 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
     loadStats();
   }, [days]);
 
-  // Live Check-in / Check-out SSE stream for HR
+  // Live Firestore updates for HR
   useEffect(() => {
     if (!isHR) return;
-    const token = getToken();
-    if (!token) return;
-    const baseUrl = getApiBaseUrl();
-    const es = new EventSource(`${baseUrl}/api/events/stream?token=${encodeURIComponent(token)}`);
-    es.onopen = () => setLiveConnected(true);
-    es.onmessage = (evt) => {
-      try {
-        const msg = JSON.parse(evt.data);
-        if (msg.type === 'attendance_updated' || msg.type === 'leave_applied') {
-          loadStats();
-        }
-      } catch {
-        // ignore
+    setLiveConnected(true);
+    const unsub = subscribeRealtimeEvents((msg) => {
+      if (msg.type === 'attendance_updated' || msg.type === 'leave_updated') {
+        loadStats();
       }
-    };
-    es.onerror = () => setLiveConnected(false);
+    });
     return () => {
-      es.close();
+      unsub();
       setLiveConnected(false);
     };
   }, [isHR, days]);

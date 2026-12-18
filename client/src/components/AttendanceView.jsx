@@ -18,7 +18,7 @@ import {
   CalendarCheck,
   RotateCcw,
 } from 'lucide-react';
-import { api, getApiBaseUrl, getToken } from '../api';
+import { api, subscribeRealtimeEvents } from '../api';
 import EmployeeDetailPanel from './EmployeeDetailPanel';
 import AttendanceCalendar from './AttendanceCalendar';
 import Pagination from './Pagination';
@@ -70,6 +70,7 @@ export default function AttendanceView({
   const [records, setRecords] = useState([]);
   const [approvedLeaves, setApprovedLeaves] = useState([]);
   const [birthdays, setBirthdays] = useState([]);
+  const [holidays, setHolidays] = useState([]);
   const [monthlyLateSummary, setMonthlyLateSummary] = useState(null);
 
   // HR filters & pagination
@@ -161,6 +162,7 @@ export default function AttendanceView({
         setRecords(recs);
         setApprovedLeaves(data.approvedLeaves || []);
         setBirthdays(holRes.birthdays || []);
+        setHolidays(holRes.holidays || []);
         setMonthlyLateSummary(data.monthlyLateSummary || null);
         const todayRec = recs.find((r) => r.date === todayISO());
         if (todayRec) {
@@ -200,28 +202,22 @@ export default function AttendanceView({
     }
   }, [selectedEmployeeIdOrCode, isHR]);
 
-  // Live SSE updates for HR so any employee/HR attendance mark updates instantly
+  // Live Firestore updates for HR so any employee/HR attendance mark updates instantly
   useEffect(() => {
     if (!isHR) return;
-    const token = getToken();
-    if (!token) return;
-    const es = new EventSource(
-      `${getApiBaseUrl()}/api/events/stream?token=${encodeURIComponent(token)}`
-    );
-    es.onmessage = (evt) => {
-      try {
-        const msg = JSON.parse(evt.data);
-        if (msg.type === 'attendance_updated' || msg.type === 'leave_applied') {
-          loadData(true);
-        }
-      } catch {
-        // ignore
+    return subscribeRealtimeEvents((msg) => {
+      if (msg.type === 'attendance_updated' || msg.type === 'leave_updated') {
+        loadData(true);
       }
-    };
-    return () => es.close();
+    });
   }, [isHR, selectedDate]);
 
   const handleHRMark = async (employeeId, status) => {
+    const targetEmp = employees.find((e) => e.id === employeeId);
+    if (status === 'present' && targetEmp?.today_status === 'present') {
+      setError(`${targetEmp.name} is already marked Present. Use "Fill Times" to edit times.`);
+      return;
+    }
     setSavingId(employeeId);
     setMessage('');
     setError('');
@@ -279,17 +275,40 @@ export default function AttendanceView({
     }
   };
 
+  // Safe bulk mark: filters out already-present / half-day / on-leave employees
+  // so Select All or Mark All never overwrites or mismatches existing attendance.
+  const getSafeBulkTargets = (status, targetList) =>
+    targetList.filter((e) => {
+      if (e.on_leave_today) return false;
+      if (e.today_status === 'present' || e.today_status === 'half_day') return false;
+      if (status === 'absent' && e.today_status === 'absent') return false;
+      return true;
+    });
+
   const handleBulkMark = async (status, targetList) => {
     if (targetList.length === 0) return;
+    const eligible = getSafeBulkTargets(status, targetList);
+    if (eligible.length === 0) {
+      setError(
+        `No eligible unmarked/absent employees in selection. Already-present employees cannot be overwritten — use "Fill Times" to edit times.`
+      );
+      return;
+    }
     setSavingId('bulk');
     setMessage('');
     setError('');
     try {
-      await api.bulkMarkAttendance(
+      const res = await api.bulkMarkAttendance(
         selectedDate,
-        targetList.map((e) => ({ employeeId: e.id, status }))
+        eligible.map((e) => ({ employeeId: e.id, status }))
       );
-      setMessage(`Marked ${targetList.length} employee(s) as ${status} for ${selectedDate}.`);
+      const skipped = targetList.length - eligible.length + Number(res.skipped || 0);
+      setMessage(
+        `Marked ${res.updated ?? eligible.length} employee(s) as ${status} for ${selectedDate}${
+          skipped > 0 ? ` (${skipped} already marked/on-leave skipped safely)` : ''
+        }.`
+      );
+      setSelectedIds([]);
       await loadData();
     } catch (err) {
       setError(err.message);
@@ -444,6 +463,7 @@ export default function AttendanceView({
     const lateCount = employees.filter((e) => e.today_late_minutes > 0).length;
     const onLeaveCount = employees.filter((e) => e.on_leave_today).length;
     const halfDayCount = employees.filter((e) => e.today_status === 'half_day').length;
+    const unmarkedCount = employees.filter((e) => !e.today_status && !e.on_leave_today).length;
     const pct = (n) => (totalCount > 0 ? `${((n / totalCount) * 100).toFixed(1)}%` : '0.0%');
 
     const departments = Array.from(new Set(employees.map((e) => e.department).filter(Boolean)));
@@ -819,6 +839,7 @@ export default function AttendanceView({
           <div className="flex flex-wrap items-center gap-2">
             {[
               { id: 'all', label: `All Employees (${totalCount})`, dot: null },
+              { id: 'unmarked', label: `Not Marked (${unmarkedCount})`, dot: 'bg-slate-400' },
               { id: 'present', label: `Present (${presentCount})`, dot: 'bg-emerald-500' },
               { id: 'absent', label: `Absent (${absentCount})`, dot: 'bg-rose-500' },
               { id: 'late', label: `Late (${lateCount})`, dot: 'bg-amber-500' },
@@ -851,13 +872,20 @@ export default function AttendanceView({
           <div className="flex gap-2">
             <button
               onClick={() => handleBulkMark('present', bulkTargets)}
-              disabled={savingId === 'bulk' || bulkTargets.length === 0}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition disabled:opacity-50"
+              disabled={
+                savingId === 'bulk' || getSafeBulkTargets('present', bulkTargets).length === 0
+              }
+              title={
+                getSafeBulkTargets('present', bulkTargets).length === 0
+                  ? 'All selected/filtered employees are already marked Present or on leave'
+                  : 'Mark eligible unmarked/absent employees as Present'
+              }
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Check className="w-3.5 h-3.5" />
               {selectedIds.length > 0
-                ? `Mark Selected Present (${selectedIds.length})`
-                : 'Mark All Present'}
+                ? `Mark Selected Present (${getSafeBulkTargets('present', bulkTargets).length})`
+                : `Mark Unmarked Present (${getSafeBulkTargets('present', bulkTargets).length})`}
             </button>
             <button
               onClick={() => handleBulkMark('absent', bulkTargets)}
@@ -1092,11 +1120,15 @@ export default function AttendanceView({
                               </button>
                               <button
                                 onClick={() => handleHRMark(emp.id, 'present')}
-                                disabled={savingId === emp.id}
-                                title="Mark Present"
+                                disabled={savingId === emp.id || emp.today_status === 'present'}
+                                title={
+                                  emp.today_status === 'present'
+                                    ? 'Already marked Present — use Fill Times to edit times'
+                                    : 'Mark Present'
+                                }
                                 className={`p-1.5 rounded-lg border transition ${
                                   emp.today_status === 'present'
-                                    ? 'bg-emerald-600 text-white border-emerald-600'
+                                    ? 'bg-emerald-600 text-white border-emerald-600 opacity-75 cursor-not-allowed'
                                     : 'bg-white text-slate-500 border-slate-200 hover:text-emerald-700 hover:border-emerald-300'
                                 }`}
                               >
@@ -1654,6 +1686,7 @@ export default function AttendanceView({
         records={records}
         approvedLeaves={approvedLeaves}
         birthdays={birthdays}
+        holidays={holidays}
         month={calendarMonth}
         onMonthChange={setCalendarMonth}
       />

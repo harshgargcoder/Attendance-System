@@ -23,7 +23,7 @@ import BrandLogo from './BrandLogo';
 export default function AuthScreen({ onAuthSuccess }) {
   const [mode, setMode] = useState('login');
   const [email, setEmail] = useState('hr@company.com');
-  const [password, setPassword] = useState('hr123');
+  const [password, setPassword] = useState('hr1234');
   const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
   const [role] = useState('hr');
@@ -60,7 +60,7 @@ export default function AuthScreen({ onAuthSuccess }) {
     setError('');
     if (type === 'hr') {
       setEmail('hr@company.com');
-      setPassword('hr123');
+      setPassword('hr1234');
     } else {
       setEmail('YY-101');
       setPassword('admin123');

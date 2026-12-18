@@ -45,6 +45,7 @@ export default function AttendanceCalendar({
   records = [],
   approvedLeaves = [],
   birthdays = [],
+  holidays = [],
   month,
   onMonthChange,
 }) {
@@ -88,6 +89,16 @@ export default function AttendanceCalendar({
     return map;
   }, [birthdays]);
 
+  const holidayMap = useMemo(() => {
+    const map = new Map();
+    for (const h of holidays) {
+      if (h?.date && h.status !== 'inactive') {
+        map.set(String(h.date).slice(0, 10), h);
+      }
+    }
+    return map;
+  }, [holidays]);
+
   const calendarCells = useMemo(() => {
     const firstDay = new Date(yearNum, monthNum - 1, 1);
     const daysInMonth = new Date(yearNum, monthNum, 0).getDate();
@@ -105,10 +116,11 @@ export default function AttendanceCalendar({
         record: recordMap.get(iso) || null,
         leave: leaveMap.get(iso) || null,
         birthdays: birthdayMap.get(iso.slice(5, 10)) || [],
+        holiday: holidayMap.get(iso) || null,
       });
     }
     return cells;
-  }, [yearNum, monthNum, recordMap, leaveMap, birthdayMap]);
+  }, [yearNum, monthNum, recordMap, leaveMap, birthdayMap, holidayMap]);
 
   const shiftMonth = (delta) => {
     if (!onMonthChange) return;
@@ -151,6 +163,10 @@ export default function AttendanceCalendar({
             <span className="inline-flex items-center gap-1 text-indigo-700">
               <span className="w-2.5 h-2.5 rounded-full bg-indigo-500" />
               On Leave
+            </span>
+            <span className="inline-flex items-center gap-1 text-purple-700">
+              <span className="w-2.5 h-2.5 rounded-full bg-purple-500" />
+              Holiday / Festival
             </span>
           </div>
 
@@ -195,6 +211,7 @@ export default function AttendanceCalendar({
           const rec = cell.record;
           const lv = cell.leave;
           const bdays = cell.birthdays || [];
+          const hol = cell.holiday;
           const isSelected = selectedDate === cell.date;
           const effectiveWorked =
             rec?.worked_minutes != null
@@ -217,6 +234,8 @@ export default function AttendanceCalendar({
               : 'bg-rose-50 border-rose-200 text-rose-900 hover:border-rose-400'
             : lv
             ? 'bg-indigo-50 border-indigo-200 text-indigo-900 hover:border-indigo-400'
+            : hol
+            ? 'bg-purple-50 border-purple-200 text-purple-900 hover:border-purple-400'
             : bdays.length > 0
             ? 'bg-pink-50/70 border-pink-200 text-pink-900 hover:border-pink-400'
             : 'bg-slate-50 border-slate-100 text-slate-500 hover:border-slate-300';
@@ -245,6 +264,10 @@ export default function AttendanceCalendar({
                     }`}
                   >
                     {lv.status === 'pending' ? 'Req' : 'Leave'}
+                  </span>
+                ) : hol ? (
+                  <span className="text-[9px] px-1 rounded bg-purple-200/80 text-purple-900 font-bold">
+                    🎉
                   </span>
                 ) : bdays.length > 0 ? (
                   <span className="text-[9px] px-1 rounded bg-pink-200/80 text-pink-900 font-bold">
@@ -288,6 +311,10 @@ export default function AttendanceCalendar({
                 >
                   {lv.status === 'pending' ? 'Leave Req' : 'On Leave'}
                 </div>
+              ) : hol ? (
+                <div className="text-[10px] font-semibold truncate w-full text-purple-700" title={hol.title}>
+                  {hol.title}
+                </div>
               ) : bdays.length > 0 ? (
                 <div className="text-[10px] font-semibold truncate w-full text-pink-700">
                   {bdays[0].name.split(' ')[0]}&apos;s Bday
@@ -306,6 +333,11 @@ export default function AttendanceCalendar({
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <span className="font-bold text-slate-900">{selectedDate}</span>
             <div className="flex items-center gap-1.5 flex-wrap">
+              {holidayMap.get(selectedDate) && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700">
+                  🎉 {holidayMap.get(selectedDate).title} ({holidayMap.get(selectedDate).type})
+                </span>
+              )}
               {(birthdayMap.get(selectedDate.slice(5, 10)) || []).map((b) => (
                 <span
                   key={b.id}

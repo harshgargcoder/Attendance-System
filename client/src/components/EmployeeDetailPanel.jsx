@@ -46,6 +46,7 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
   const [rateScope, setRateScope] = useState('monthly');
   const [data, setData] = useState(null);
   const [birthdays, setBirthdays] = useState([]);
+  const [holidays, setHolidays] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [detailPage, setDetailPage] = useState(1);
@@ -74,6 +75,23 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
   const [adjReason, setAdjReason] = useState('');
   const [savingAdj, setSavingAdj] = useState(false);
   const [adjMessage, setAdjMessage] = useState('');
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMsg, setProfileMsg] = useState('');
+  const [profileForm, setProfileForm] = useState({
+    name: '',
+    employee_code: '',
+    phone: '',
+    date_of_birth: '',
+    department: '',
+    designation: '',
+    shift_name: 'General (09:00 - 17:30)',
+    joining_date: '',
+    employment_status: 'active',
+    category: 'S',
+    salary: '',
+    address: '',
+  });
 
   const loadDetails = () => {
     setLoading(true);
@@ -85,8 +103,25 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
       .then(([res, holRes]) => {
         setData(res);
         setBirthdays(holRes.birthdays || []);
+        setHolidays(holRes.holidays || []);
         if (res?.employee?.shift_name) {
           setMarkShift(res.employee.shift_name);
+        }
+        if (res?.employee) {
+          setProfileForm({
+            name: res.employee.name || '',
+            employee_code: res.employee.employee_code || '',
+            phone: res.employee.phone || '',
+            date_of_birth: res.employee.date_of_birth || '',
+            department: res.employee.department || 'Engineering',
+            designation: res.employee.designation || '',
+            shift_name: res.employee.shift_name || 'General (09:00 - 17:30)',
+            joining_date: res.employee.joining_date || '',
+            employment_status: res.employee.employment_status || 'active',
+            category: res.employee.category || 'S',
+            salary: res.employee.salary != null ? String(res.employee.salary) : '',
+            address: res.employee.address || '',
+          });
         }
       })
       .catch((err) => setError(err.message))
@@ -135,6 +170,24 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
       setError(err.message);
     } finally {
       setMarkingAtt(false);
+    }
+  };
+
+  const handleSaveProfileDetails = async (e) => {
+    e.preventDefault();
+    if (!data?.employee?.id) return;
+    setSavingProfile(true);
+    setProfileMsg('');
+    setError('');
+    try {
+      await api.updateEmployee(data.employee.id, profileForm);
+      setProfileMsg('Employee details updated.');
+      setEditingProfile(false);
+      await loadDetails();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingProfile(false);
     }
   };
 
@@ -391,10 +444,167 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
           {subTab === 'profile' && (
             <div className="space-y-5">
               <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
-                <div className="flex items-center gap-2 mb-4">
-                  <Briefcase className="w-4 h-4 text-indigo-600" />
-                  <h3 className="text-sm font-bold text-slate-900">Personal &amp; Employment Details</h3>
+                <div className="flex items-center justify-between gap-2 mb-4">
+                  <div className="flex items-center gap-2">
+                    <Briefcase className="w-4 h-4 text-indigo-600" />
+                    <h3 className="text-sm font-bold text-slate-900">Personal &amp; Employment Details</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingProfile((v) => !v);
+                      setProfileMsg('');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold transition"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    {editingProfile ? 'Cancel' : 'Edit Details'}
+                  </button>
                 </div>
+
+                {profileMsg && (
+                  <div className="mb-3 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-semibold">
+                    {profileMsg}
+                  </div>
+                )}
+
+                {editingProfile ? (
+                  <form onSubmit={handleSaveProfileDetails} className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Full Name *</label>
+                      <input
+                        type="text"
+                        required
+                        value={profileForm.name}
+                        onChange={(e) => setProfileForm({ ...profileForm, name: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Employee Code</label>
+                      <input
+                        type="text"
+                        value={profileForm.employee_code}
+                        onChange={(e) => setProfileForm({ ...profileForm, employee_code: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Phone</label>
+                      <input
+                        type="text"
+                        value={profileForm.phone}
+                        onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Date of Birth</label>
+                      <input
+                        type="date"
+                        value={profileForm.date_of_birth}
+                        onChange={(e) => setProfileForm({ ...profileForm, date_of_birth: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Department</label>
+                      <input
+                        type="text"
+                        value={profileForm.department}
+                        onChange={(e) => setProfileForm({ ...profileForm, department: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Designation</label>
+                      <input
+                        type="text"
+                        value={profileForm.designation}
+                        onChange={(e) => setProfileForm({ ...profileForm, designation: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Assigned Shift</label>
+                      <select
+                        value={profileForm.shift_name}
+                        onChange={(e) => setProfileForm({ ...profileForm, shift_name: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="General (09:00 - 17:30)">General (09:00 - 17:30)</option>
+                        <option value="Morning (08:00 - 16:30)">Morning (08:00 - 16:30)</option>
+                        <option value="Evening (14:00 - 22:30)">Evening (14:00 - 22:30)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Joining Date</label>
+                      <input
+                        type="date"
+                        value={profileForm.joining_date}
+                        onChange={(e) => setProfileForm({ ...profileForm, joining_date: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Status</label>
+                      <select
+                        value={profileForm.employment_status}
+                        onChange={(e) => setProfileForm({ ...profileForm, employment_status: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                        <option value="resigned">Resigned</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Salary</label>
+                      <input
+                        type="number"
+                        value={profileForm.salary}
+                        onChange={(e) => setProfileForm({ ...profileForm, salary: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Category</label>
+                      <select
+                        value={profileForm.category}
+                        onChange={(e) => setProfileForm({ ...profileForm, category: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="S">Staff (S)</option>
+                        <option value="W">Worker (W)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Address</label>
+                      <input
+                        type="text"
+                        value={profileForm.address}
+                        onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div className="sm:col-span-3 flex justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setEditingProfile(false)}
+                        className="px-4 py-2 rounded-xl border border-slate-200 text-slate-600 font-semibold hover:bg-slate-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={savingProfile}
+                        className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white font-semibold"
+                      >
+                        {savingProfile ? 'Saving...' : 'Save Changes'}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
                   <div>
                     <p className="text-slate-400">Full Name</p>
@@ -437,6 +647,7 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                     </p>
                   </div>
                 </div>
+                )}
               </div>
 
               <form
@@ -615,6 +826,7 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                 records={data.attendanceRecords}
                 approvedLeaves={data.leaveRequests.filter((l) => l.status !== 'rejected')}
                 birthdays={birthdays}
+                holidays={holidays}
               />
 
               {/* Attendance Records Table */}

@@ -44,6 +44,7 @@ export default function HolidayCalendarView() {
     applicableTo: 'All Departments',
   });
   const [saving, setSaving] = useState(false);
+  const [syncingGoogle, setSyncingGoogle] = useState(false);
   const [error, setError] = useState('');
 
   const loadData = async () => {
@@ -87,6 +88,19 @@ export default function HolidayCalendarView() {
       await loadData();
     } catch (err) {
       setError(err.message);
+    }
+  };
+
+  const handleSyncGoogleIndianHolidays = async () => {
+    setSyncingGoogle(true);
+    setError('');
+    try {
+      await api.syncGoogleIndianHolidays();
+      await loadData();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSyncingGoogle(false);
     }
   };
 
@@ -289,6 +303,15 @@ export default function HolidayCalendarView() {
             </option>
           ))}
         </select>
+        <button
+          type="button"
+          onClick={handleSyncGoogleIndianHolidays}
+          disabled={syncingGoogle}
+          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 disabled:opacity-60 text-white text-xs font-semibold transition shrink-0"
+        >
+          <Star className="w-3.5 h-3.5" />
+          {syncingGoogle ? 'Syncing...' : 'Sync Indian Festivals'}
+        </button>
         <button
           type="button"
           onClick={() => setShowAddForm((v) => !v)}
