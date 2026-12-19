@@ -288,7 +288,13 @@ export async function initDatabase() {
   const database = process.env.DB_NAME || 'attendflow';
 
   // Ensure database exists first
-  const adminConn = await mysql.createConnection({ host, port, user, password });
+  const adminConn = await mysql.createConnection({
+    host,
+    port,
+    user,
+    password,
+    allowPublicKeyRetrieval: true,
+  });
   await adminConn.query(
     `CREATE DATABASE IF NOT EXISTS \`${database}\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
   );
@@ -300,6 +306,7 @@ export async function initDatabase() {
     user,
     password,
     database,
+    allowPublicKeyRetrieval: true,
     dateStrings: true,
     waitForConnections: true,
     connectionLimit: 10,
