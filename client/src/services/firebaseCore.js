@@ -145,6 +145,24 @@ export async function getAllDocs(colName) {
   return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
 }
 
+export async function getDocsForEmployee(colName, employeeId) {
+  const snap = await getDocs(
+    query(collection(db, colName), where('employee_id', '==', employeeId))
+  );
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+
+export async function getDocsForEmployeeOrTL(colName, uid) {
+  const [ownSnap, tlSnap] = await Promise.all([
+    getDocs(query(collection(db, colName), where('employee_id', '==', uid))).catch(() => ({ docs: [] })),
+    getDocs(query(collection(db, colName), where('team_leader_id', '==', uid))).catch(() => ({ docs: [] })),
+  ]);
+  const map = new Map();
+  for (const d of ownSnap.docs) map.set(d.id, { id: d.id, ...d.data() });
+  for (const d of tlSnap.docs) map.set(d.id, { id: d.id, ...d.data() });
+  return Array.from(map.values());
+}
+
 export async function syncEmployeeDirectoryEntry(user) {
   if (!user?.employee_code || !user?.email) return;
   const codeKey = String(user.employee_code).trim().toUpperCase();

@@ -10,6 +10,7 @@ import {
   enrichUsers,
   formatDateISO,
   getAllDocs,
+  getDocsForEmployee,
   getMonthlyLateSummary,
   normalizeDateStr,
   timeToMinutes,
@@ -56,12 +57,15 @@ function getMonthRange(fromMonth, toMonth, fallbackMonths = 6) {
 export async function getDashboardStats(currentUser, days = 14) {
   const today = formatDateISO();
   const currentMonth = today.slice(0, 7);
+  const isHR = currentUser.role === 'hr';
   const [rawUsers, allAtt, allLeaves, allNotifs, allAdj] = await Promise.all([
     getAllDocs('users'),
-    getAllDocs('attendance'),
-    getAllDocs('leave_requests'),
-    getAllDocs('notifications'),
-    getAllDocs('employee_adjustments'),
+    isHR ? getAllDocs('attendance') : getDocsForEmployee('attendance', currentUser.id),
+    isHR ? getAllDocs('leave_requests') : getDocsForEmployee('leave_requests', currentUser.id),
+    isHR ? getAllDocs('notifications') : getDocsForEmployee('notifications', currentUser.id),
+    isHR
+      ? getAllDocs('employee_adjustments').catch(() => [])
+      : getDocsForEmployee('employee_adjustments', currentUser.id).catch(() => []),
   ]);
   const users = await enrichUsers(rawUsers);
   const employees = users.filter((u) => u.role === 'employee');

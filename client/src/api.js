@@ -35,6 +35,8 @@ import {
   ensureInitialSeed,
   formatDateISO,
   getAllDocs,
+  getDocsForEmployee,
+  getDocsForEmployeeOrTL,
   getCurrentUserProfile,
   getMonthlyLateSummary,
   normalizeDateStr,
@@ -558,7 +560,9 @@ export const api = {
   getPermissions: async (params = {}) => {
     const user = await requireCurrentUser();
     const [allPerms, rawUsers] = await Promise.all([
-      getAllDocs('permission_requests'),
+      user.role === 'hr'
+        ? getAllDocs('permission_requests')
+        : getDocsForEmployeeOrTL('permission_requests', user.id),
       getAllDocs('users'),
     ]);
     const empMap = new Map(rawUsers.map((u) => [u.id, u]));
@@ -743,10 +747,13 @@ export const api = {
 
   getAttendance: async (params = {}) => {
     const user = await requireCurrentUser();
+    const isHR = user.role === 'hr';
     const [allAtt, rawUsers, allLeaves] = await Promise.all([
-      getAllDocs('attendance'),
+      isHR ? getAllDocs('attendance') : getDocsForEmployee('attendance', user.id),
       getAllDocs('users'),
-      getAllDocs('leave_requests'),
+      isHR
+        ? getAllDocs('leave_requests')
+        : getDocsForEmployeeOrTL('leave_requests', user.id),
     ]);
     const empMap = new Map(rawUsers.map((u) => [u.id, u]));
 
@@ -1085,7 +1092,10 @@ export const api = {
 
   getNotifications: async () => {
     const user = await requireCurrentUser();
-    const all = await getAllDocs('notifications');
+    const all =
+      user.role === 'hr'
+        ? await getAllDocs('notifications')
+        : await getDocsForEmployee('notifications', user.id);
     const filtered = all
       .filter((n) =>
         user.role === 'hr' ? n.recipient_role === 'hr' : n.employee_id === user.id
@@ -1103,7 +1113,10 @@ export const api = {
 
   markAllNotificationsRead: async () => {
     const user = await requireCurrentUser();
-    const all = await getAllDocs('notifications');
+    const all =
+      user.role === 'hr'
+        ? await getAllDocs('notifications')
+        : await getDocsForEmployee('notifications', user.id);
     const batch = writeBatch(db);
     for (const n of all) {
       const match = user.role === 'hr' ? n.recipient_role === 'hr' : n.employee_id === user.id;
@@ -1119,7 +1132,9 @@ export const api = {
     const user = await requireCurrentUser();
     const params = typeof arg === 'string' ? { status: arg } : arg || {};
     const [allLeaves, rawUsers] = await Promise.all([
-      getAllDocs('leave_requests'),
+      user.role === 'hr'
+        ? getAllDocs('leave_requests')
+        : getDocsForEmployeeOrTL('leave_requests', user.id),
       getAllDocs('users'),
     ]);
     const empMap = new Map(rawUsers.map((u) => [u.id, u]));
@@ -1202,7 +1217,9 @@ export const api = {
     const user = await requireCurrentUser();
     const params = typeof arg === 'string' ? { status: arg } : arg || {};
     const [all, rawUsers] = await Promise.all([
-      getAllDocs('attendance_corrections'),
+      user.role === 'hr'
+        ? getAllDocs('attendance_corrections')
+        : getDocsForEmployeeOrTL('attendance_corrections', user.id),
       getAllDocs('users'),
     ]);
     const empMap = new Map(rawUsers.map((u) => [u.id, u]));
