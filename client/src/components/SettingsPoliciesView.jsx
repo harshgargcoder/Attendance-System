@@ -42,6 +42,7 @@ const DEFAULT_SETTINGS = {
   notifyMissingPunch: true,
   notifyGatePass: true,
   companyName: 'HRAMS',
+  codePrefix: 'YY',
   workingDays: 'Mon – Sat',
   shiftStart: '09:00',
   shiftEnd: '17:30',
@@ -639,6 +640,28 @@ export default function SettingsPoliciesView({ user, onUserUpdated, onNavigate }
                       onChange={(e) => setSettings({ ...settings, companyName: e.target.value })}
                       className="w-full px-3 py-2 rounded-xl border border-slate-300"
                     />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-slate-600 mb-1">
+                      Employee Code Prefix (HR / TL / Staff / Worker)
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={6}
+                      value={settings.codePrefix || 'YY'}
+                      onChange={(e) =>
+                        setSettings({
+                          ...settings,
+                          codePrefix: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''),
+                        })
+                      }
+                      placeholder="YY"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 uppercase font-bold"
+                    />
+                    <p className="text-[10px] text-slate-400 mt-1">
+                      All codes start with this prefix (e.g. {(settings.codePrefix || 'YY')}-001,{' '}
+                      {(settings.codePrefix || 'YY')}-201). Change anytime here.
+                    </p>
                   </div>
                   <div>
                     <label className="block font-semibold text-slate-600 mb-1">Working Days</label>

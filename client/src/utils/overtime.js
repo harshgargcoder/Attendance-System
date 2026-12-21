@@ -9,26 +9,25 @@ function toMinutes(hhmm) {
 }
 
 /**
- * Calculates overtime in 30-minute increments (30m, 60m, 90m, 120m...)
+ * Calculates overtime in WHOLE HOURS only (60m, 120m, 180m...)
  * after the standard shift end time (default 17:30).
+ * Staff (category 'S') are NOT eligible for overtime (returns 0).
  */
-export function calculateOvertimeMinutes(exitTime, shiftEnd = '17:30') {
+export function calculateOvertimeMinutes(exitTime, shiftEnd = '17:30', category = 'W') {
+  if (String(category || 'W').toUpperCase() === 'S') return 0;
   const exitMins = toMinutes(exitTime);
   const endMins = toMinutes(shiftEnd);
   if (exitMins === null || endMins === null || exitMins <= endMins) return 0;
   const extra = exitMins - endMins;
-  return Math.floor(extra / 30) * 30;
+  return Math.floor(extra / 60) * 60;
 }
 
 /**
- * Formats overtime minutes into readable 30-minute slab text:
- * 30 -> "30 minutes", 60 -> "1 hour", 90 -> "1 hour 30 minutes", 120 -> "2 hours"
+ * Formats overtime minutes into whole-hour text:
+ * <60 -> "0 hours", 60 -> "1 hour", 120 -> "2 hours"
  */
 export function formatOvertimeLabel(otMinutes) {
-  if (!otMinutes || otMinutes <= 0) return '0 min';
-  const hrs = Math.floor(otMinutes / 60);
-  const mins = otMinutes % 60;
-  const hrPart = hrs > 0 ? `${hrs} ${hrs === 1 ? 'hour' : 'hours'}` : '';
-  const minPart = mins > 0 ? `${mins} minutes` : '';
-  return [hrPart, minPart].filter(Boolean).join(' ');
+  const hrs = Math.floor(Number(otMinutes || 0) / 60);
+  if (hrs <= 0) return '0 hours';
+  return `${hrs} ${hrs === 1 ? 'hour' : 'hours'}`;
 }

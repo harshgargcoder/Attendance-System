@@ -11,10 +11,22 @@ import { createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { auth, db, getSecondaryAuth } from '../firebase';
 
 export const SHIFT_START_TIME = '09:00';
+export const FACTORY_CODES = ['YYU', 'FNF', 'YFT', 'YYF'];
 export const SHIFT_END_TIME = '17:30';
-export const GRACE_MINUTES = 10;
-export const MONTHLY_LATE_LIMIT_MINUTES = 30;
-export const HALF_DAY_THRESHOLD_MINUTES = 240;
+export const STAFF_SHIFT_START = '09:00';
+export const STAFF_SHIFT_END = '17:30';
+export const STAFF_SHIFT_HOURS = 8.5;
+export const WORKER_SHIFT_START = '08:00';
+export const WORKER_SHIFT_END = '18:00';
+export const WORKER_SHIFT_HOURS = 10;
+export const GRACE_MINUTES = 10; // Rule 11: > 10 min counted as late
+export const MONTHLY_LATE_LIMIT_MINUTES = 30; // Rule 11: > 30 min triggers 3rd-late half-day rule
+export const LATE_DEDUCTION_EVERY_NTH = 3; // Rule 11: every 3rd late = half day
+export const HALF_DAY_THRESHOLD_MINUTES = 240; // Rule 6: < 4 hours duty = Absent
+export const MAX_DAILY_GATE_PASS_MINUTES = 120; // Rule 5: > 2 hours gate pass = Half Day
+export const MAX_MONTHLY_GATE_PASS_MINUTES = 180; // Rule 5: max 3 hours/month gate pass
+export const LUNCH_START_TIME = '12:30'; // 750 min
+export const LUNCH_END_TIME = '13:00'; // 780 min
 
 export const DEFAULT_SETTINGS = {
   companyName: 'AttendFlow HRAMS',
@@ -57,11 +69,18 @@ export function timeToMinutes(hhmm) {
   return h * 60 + m;
 }
 
-export function calcLateMinutes(entryTime, shiftStart = SHIFT_START_TIME) {
+export function calcLateMinutes(
+  entryTime,
+  shiftStart = SHIFT_START_TIME,
+  graceMinutes = GRACE_MINUTES
+) {
   const entryMins = timeToMinutes(entryTime);
   const startMins = timeToMinutes(shiftStart);
   if (entryMins == null || startMins == null) return 0;
-  return Math.max(entryMins - startMins, 0);
+  const diff = entryMins - startMins;
+  // Rule 11: Late is counted ONLY when arrival exceeds grace period (> 10 minutes)
+  if (diff <= Number(graceMinutes ?? GRACE_MINUTES)) return 0;
+  return diff;
 }
 
 export function calcWorkedMinutes(record) {
@@ -85,14 +104,26 @@ export function calcGatePassMinutes(record) {
   const gpOut = timeToMinutes(record.gate_pass_out);
   const gpIn = timeToMinutes(record.gate_pass_in);
   if (gpOut == null || gpIn == null || gpIn <= gpOut) return 0;
-  return gpIn - gpOut;
+  const totalSpan = gpIn - gpOut;
+  // Exclude any overlap with Lunch Time (12:30 PM - 01:00 PM)
+  const lunchStart = timeToMinutes(LUNCH_START_TIME); // 750
+  const lunchEnd = timeToMinutes(LUNCH_END_TIME); // 780
+  const lunchOverlap = Math.max(0, Math.min(gpIn, lunchEnd) - Math.max(gpOut, lunchStart));
+  return Math.max(0, totalSpan - lunchOverlap);
 }
 
-export function calcOvertimeMinutes(fromTime, toTime) {
+export function calcOvertimeMinutes(fromTime, toTime, category = 'W') {
+  // Policy: Staff (S) have NO overtime. Workers (W) earn OT in whole hours only.
+  if (String(category || 'W').toUpperCase() === 'S') return 0;
   const f = timeToMinutes(fromTime);
   const t = timeToMinutes(toTime);
   if (f == null || t == null || t <= f) return 0;
-  return t - f;
+  return Math.floor((t - f) / 60) * 60;
+}
+
+export function calcOvertimeHours(otMinutes, category = 'W') {
+  if (String(category || 'W').toUpperCase() === 'S') return 0;
+  return Math.floor(Math.max(Number(otMinutes || 0), 0) / 60);
 }
 
 export function calcServiceMonths(joiningDate) {
@@ -237,13 +268,26 @@ export async function resolveEmployeeByIdOrCode(idOrCode) {
 }
 
 export async function resolveShiftForEmployee(emp) {
+  const isWorker = String(emp?.category || 'S').toUpperCase() === 'W';
+  if (isWorker) {
+    return {
+      name: 'Worker (08:00 - 18:00)',
+      start_time: WORKER_SHIFT_START,
+      end_time: WORKER_SHIFT_END,
+      shift_hours: WORKER_SHIFT_HOURS,
+      grace_minutes: GRACE_MINUTES,
+      late_limit_minutes: MONTHLY_LATE_LIMIT_MINUTES,
+      half_day_hours: 4,
+    };
+  }
   const shifts = await getAllDocs('shifts');
   return (
     shifts.find((s) => s.name === emp?.shift_name) ||
     shifts.find((s) => s.is_default) || {
-      name: 'General (09:00 - 17:30)',
-      start_time: SHIFT_START_TIME,
-      end_time: SHIFT_END_TIME,
+      name: 'Staff (09:00 - 17:30)',
+      start_time: STAFF_SHIFT_START,
+      end_time: STAFF_SHIFT_END,
+      shift_hours: STAFF_SHIFT_HOURS,
       grace_minutes: GRACE_MINUTES,
       late_limit_minutes: MONTHLY_LATE_LIMIT_MINUTES,
       half_day_hours: 4,
@@ -256,15 +300,25 @@ export async function getMonthlyLateSummary(employeeId, month) {
     query(collection(db, 'attendance'), where('employee_id', '==', employeeId))
   );
   let used = 0;
+  let occurrences = 0;
   for (const d of snap.docs) {
     const rec = d.data();
     if (String(rec.date || '').startsWith(month)) {
-      used += Number(rec.late_minutes || 0);
+      const lm = Number(rec.late_minutes || 0);
+      // Rule 11: only > 10 min is counted as late
+      if (lm > GRACE_MINUTES) {
+        used += lm;
+        occurrences += 1;
+      }
     }
   }
+  const lateHalfDays =
+    used > MONTHLY_LATE_LIMIT_MINUTES ? Math.floor(occurrences / LATE_DEDUCTION_EVERY_NTH) : 0;
   return {
     month,
     used,
+    occurrences,
+    lateHalfDays,
     limit: MONTHLY_LATE_LIMIT_MINUTES,
     remaining: Math.max(MONTHLY_LATE_LIMIT_MINUTES - used, 0),
     exceeded: Math.max(used - MONTHLY_LATE_LIMIT_MINUTES, 0),

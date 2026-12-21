@@ -20,6 +20,7 @@ import {
 import { api } from '../api';
 import { shareOrDownloadFile } from '../utils/exportFile';
 import EmployeePerformaModal from './EmployeePerformaModal';
+import Pagination from './Pagination';
 
 function ymOffset(baseDate, deltaMonths) {
   const d = new Date(baseDate.getFullYear(), baseDate.getMonth() + deltaMonths, 1);
@@ -43,6 +44,101 @@ export default function HRAnalyticsSection({ onSelectEmployee, onNavigate }) {
   const [applyingId, setApplyingId] = useState(null);
   const [incMsg, setIncMsg] = useState('');
   const [performaEmpId, setPerformaEmpId] = useState(null);
+  const [incPage, setIncPage] = useState(1);
+  const [dirPage, setDirPage] = useState(1);
+  const PAGE_SIZE = 10;
+
+  // Month-wise Attendance Award state (falls back to previous month if no perfect attendance)
+  const [awardMonth, setAwardMonth] = useState(curYM);
+  const [awardDisplayMonth, setAwardDisplayMonth] = useState(curYM);
+  const [awardFallbackFrom, setAwardFallbackFrom] = useState(null);
+  const [awardRows, setAwardRows] = useState([]);
+  const [awardLoading, setAwardLoading] = useState(false);
+
+  const prevMonthOf = (ym) => {
+    const [y, m] = String(ym).split('-').map(Number);
+    const d = new Date(y, m - 2, 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  };
+
+  const buildAwardRows = (report) => {
+    const rows = (report?.rows || [])
+      .filter((r) => category === 'all' || (r.category || 'S') === category)
+      .map((r) => {
+        const isPerfect =
+          r.attendanceExtraDays > 0 ||
+          (r.absentDays === 0 &&
+            r.halfDayCount === 0 &&
+            r.leaveDays === 0 &&
+            (r.lateHalfDays || 0) === 0 &&
+            !r.hasAdjustmentLeave &&
+            r.workingDays >= r.scheduledWorkingDays &&
+            r.scheduledWorkingDays > 0);
+        const attendanceRate =
+          r.scheduledWorkingDays > 0
+            ? Math.min(100, Math.round((r.workingDays / r.scheduledWorkingDays) * 100))
+            : 0;
+        return {
+          id: r.id,
+          employee_code: r.employee_code,
+          name: r.name,
+          department: r.department,
+          absentDays: r.absentDays,
+          halfDayCount: r.halfDayCount || 0,
+          gatePassHours: Math.abs(Number(r.gatePassHours || 0)),
+          otHours: Number(r.otHours || 0),
+          attendanceRate,
+          isPerfect,
+          bonusDays: r.attendanceExtraDays || 0,
+        };
+      });
+    rows.sort((a, b) => {
+      if (a.isPerfect !== b.isPerfect) return a.isPerfect ? -1 : 1;
+      if (a.absentDays !== b.absentDays) return a.absentDays - b.absentDays;
+      if (a.halfDayCount !== b.halfDayCount) return a.halfDayCount - b.halfDayCount;
+      if (a.gatePassHours !== b.gatePassHours) return a.gatePassHours - b.gatePassHours;
+      if (a.otHours !== b.otHours) return b.otHours - a.otHours;
+      return b.attendanceRate - a.attendanceRate;
+    });
+    return rows.map((r, i) => ({ ...r, rank: i + 1 }));
+  };
+
+  useEffect(() => {
+    let active = true;
+    const loadMonthAwards = async () => {
+      setAwardLoading(true);
+      try {
+        const curReport = await api.getMonthlyHRReport(awardMonth, department);
+        const curRows = buildAwardRows(curReport);
+        const curPerfect = curRows.filter((r) => r.isPerfect);
+        if (curPerfect.length > 0 || !active) {
+          if (active) {
+            setAwardDisplayMonth(awardMonth);
+            setAwardFallbackFrom(null);
+            setAwardRows(curRows);
+          }
+          return;
+        }
+        // Fallback to previous month when current/selected month has NO perfect attendance
+        const prevYM = prevMonthOf(awardMonth);
+        const prevReport = await api.getMonthlyHRReport(prevYM, department);
+        const prevRows = buildAwardRows(prevReport);
+        if (active) {
+          setAwardDisplayMonth(prevYM);
+          setAwardFallbackFrom(awardMonth);
+          setAwardRows(prevRows);
+        }
+      } catch {
+        if (active) setAwardRows([]);
+      } finally {
+        if (active) setAwardLoading(false);
+      }
+    };
+    loadMonthAwards();
+    return () => {
+      active = false;
+    };
+  }, [awardMonth, department, category]);
 
   const loadAnalytics = async (f = fromMonth, t = toMonth, dept = department, cat = category) => {
     setLoading(true);
@@ -440,108 +536,149 @@ export default function HRAnalyticsSection({ onSelectEmployee, onNavigate }) {
         </div>
       </div>
 
-      {/* Attendance Award Leaderboard */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Award className="w-4 h-4 text-amber-500" />
-            <h3 className="text-sm font-bold text-slate-900">
-              Attendance Award — {fromMonth} to {toMonth}
-            </h3>
-            <span className="text-[11px] text-slate-400">(fewest absences → least gate pass → most OT)</span>
-          </div>
-          <button
-            type="button"
-            onClick={() =>
-              exportCsv(
-                `attendance-awards-${fromMonth}-${toMonth}.csv`,
-                ['Rank', 'ID', 'Name', 'Dept', 'Absent', 'Gate Pass h', 'OT h', 'Attendance %'],
-                awards.map((a) => [a.rank, a.employee_code, a.name, a.department, a.absentDays, a.gatePassHours, a.otHours, `${a.attendanceRate}%`])
-              )
-            }
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
-          >
-            <Download className="w-3 h-3" />
-            CSV
-          </button>
-        </div>
-
-        {awards.length > 0 && (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {awards.slice(0, 2).map((a) => (
-              <button
-                key={a.id}
-                type="button"
-                onClick={() => setPerformaEmpId(a.id)}
-                className="p-4 rounded-2xl bg-amber-50/50 border border-amber-200/80 hover:border-amber-400 text-center space-y-1 transition cursor-pointer"
-              >
-                <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-500 text-white text-xs font-bold">
-                  #{a.rank}
-                </span>
-                <p className="text-sm font-bold text-slate-900 hover:text-indigo-700 hover:underline">{a.name}</p>
-                <p className="text-[11px] text-slate-500">
-                  {a.employee_code} · {a.department}
-                </p>
-                <p className="text-[11px] font-semibold text-slate-700">
-                  {a.absentDays} absences · GP {a.gatePassHours}h · OT {a.otHours}h · {a.attendanceRate}%
-                </p>
-                {a.isPerfect && (
-                  <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">
-                    PERFECT ATTENDANCE
+      {/* Attendance Award Leaderboard (Month-wise) */}
+      {(() => {
+        const monthAwards = awardRows;
+        const perfectAwards = monthAwards.filter((a) => a.isPerfect);
+        const highlightCards = perfectAwards.length > 0 ? perfectAwards : monthAwards.slice(0, 2);
+        return (
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Award className="w-4 h-4 text-amber-500" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Attendance Award — {awardDisplayMonth}
+                </h3>
+                {awardFallbackFrom && (
+                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-semibold">
+                    Showing {awardDisplayMonth} (no perfect attendance in {awardFallbackFrom})
                   </span>
                 )}
-              </button>
-            ))}
-          </div>
-        )}
+                <span className="text-[11px] text-slate-400">
+                  (Perfect attendance first → fewest absences → least GP → most OT)
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="month"
+                  value={awardMonth}
+                  onChange={(e) => setAwardMonth(e.target.value)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportCsv(
+                      `attendance-awards-${awardDisplayMonth}.csv`,
+                      ['Rank', 'ID', 'Name', 'Dept', 'Absent', 'Half Day', 'Gate Pass h', 'OT h', 'Attendance %', 'Status'],
+                      monthAwards.map((a) => [
+                        a.rank,
+                        a.employee_code,
+                        a.name,
+                        a.department,
+                        a.absentDays,
+                        a.halfDayCount,
+                        a.gatePassHours,
+                        a.otHours,
+                        `${a.attendanceRate}%`,
+                        a.isPerfect ? 'PERFECT (+1d)' : '',
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 text-[11px] font-semibold text-slate-600 hover:bg-slate-50"
+                >
+                  <Download className="w-3 h-3" />
+                  CSV
+                </button>
+              </div>
+            </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500">
-                <th className="py-2 px-3">Rank</th>
-                <th className="py-2 px-3">ID</th>
-                <th className="py-2 px-3">Name</th>
-                <th className="py-2 px-3">Dept</th>
-                <th className="py-2 px-3">Absent</th>
-                <th className="py-2 px-3">Gate pass h</th>
-                <th className="py-2 px-3">OT h</th>
-                <th className="py-2 px-3">Attendance</th>
-                <th className="py-2 px-3"></th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {awards.slice(0, 10).map((a) => (
-                <tr key={a.id} className="hover:bg-slate-50/70">
-                  <td className="py-2 px-3 font-bold text-amber-600">#{a.rank}</td>
-                  <td className="py-2 px-3 font-semibold text-slate-600">{a.employee_code}</td>
-                  <td className="py-2 px-3">
-                    <button
-                      type="button"
-                      onClick={() => setPerformaEmpId(a.id)}
-                      className="font-bold text-indigo-700 hover:underline cursor-pointer text-left"
-                    >
-                      {a.name}
-                    </button>
-                  </td>
-                  <td className="py-2 px-3 text-slate-600">{a.department}</td>
-                  <td className="py-2 px-3">{a.absentDays}</td>
-                  <td className="py-2 px-3">{a.gatePassHours}</td>
-                  <td className="py-2 px-3">{a.otHours}</td>
-                  <td className="py-2 px-3 font-bold text-emerald-700">{a.attendanceRate}%</td>
-                  <td className="py-2 px-3">
-                    {a.isPerfect && (
-                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">
-                        PERFECT
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            {awardLoading ? (
+              <div className="py-6 text-center text-xs text-slate-400">Loading monthly awards...</div>
+            ) : (
+              <>
+                {highlightCards.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {highlightCards.map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        onClick={() => setPerformaEmpId(a.id)}
+                        className="p-4 rounded-2xl bg-amber-50/50 border border-amber-200/80 hover:border-amber-400 text-center space-y-1 transition cursor-pointer"
+                      >
+                        <span className="inline-flex items-center justify-center w-7 h-7 rounded-full bg-amber-500 text-white text-xs font-bold">
+                          #{a.rank}
+                        </span>
+                        <p className="text-sm font-bold text-slate-900 hover:text-indigo-700 hover:underline">{a.name}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {a.employee_code} · {a.department}
+                        </p>
+                        <p className="text-[11px] font-semibold text-slate-700">
+                          {a.absentDays} abs · {a.halfDayCount} HD · GP {a.gatePassHours}h · OT {a.otHours}h
+                        </p>
+                        {a.isPerfect && (
+                          <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">
+                            PERFECT ATTENDANCE (+1d)
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500">
+                        <th className="py-2 px-3">Rank</th>
+                        <th className="py-2 px-3">ID</th>
+                        <th className="py-2 px-3">Name</th>
+                        <th className="py-2 px-3">Dept</th>
+                        <th className="py-2 px-3">Absent</th>
+                        <th className="py-2 px-3">Half Day</th>
+                        <th className="py-2 px-3">Gate pass h</th>
+                        <th className="py-2 px-3">OT h</th>
+                        <th className="py-2 px-3">Attendance</th>
+                        <th className="py-2 px-3"></th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(perfectAwards.length > 10 ? perfectAwards : monthAwards.slice(0, Math.max(10, perfectAwards.length))).map((a) => (
+                        <tr key={a.id} className={a.isPerfect ? 'bg-emerald-50/40 hover:bg-emerald-50/70' : 'hover:bg-slate-50/70'}>
+                          <td className="py-2 px-3 font-bold text-amber-600">#{a.rank}</td>
+                          <td className="py-2 px-3 font-semibold text-slate-600">{a.employee_code}</td>
+                          <td className="py-2 px-3">
+                            <button
+                              type="button"
+                              onClick={() => setPerformaEmpId(a.id)}
+                              className="font-bold text-indigo-700 hover:underline cursor-pointer text-left"
+                            >
+                              {a.name}
+                            </button>
+                          </td>
+                          <td className="py-2 px-3 text-slate-600">{a.department}</td>
+                          <td className="py-2 px-3">{a.absentDays}</td>
+                          <td className="py-2 px-3">{a.halfDayCount}</td>
+                          <td className="py-2 px-3">{a.gatePassHours}</td>
+                          <td className="py-2 px-3">{a.otHours}</td>
+                          <td className="py-2 px-3 font-bold text-emerald-700">{a.attendanceRate}%</td>
+                          <td className="py-2 px-3">
+                            {a.isPerfect && (
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">
+                                PERFECT (+1d)
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Increment Recommendation */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-3">
@@ -616,7 +753,9 @@ export default function HRAnalyticsSection({ onSelectEmployee, onNavigate }) {
                   </td>
                 </tr>
               ) : (
-                increments.map((r) => {
+                increments
+                  .slice((incPage - 1) * PAGE_SIZE, incPage * PAGE_SIZE)
+                  .map((r) => {
                   const pct = Number(incEdits[r.id] ?? r.suggestedPct);
                   const newSal = Math.round(r.salary * (1 + pct / 100));
                   return (
@@ -659,6 +798,12 @@ export default function HRAnalyticsSection({ onSelectEmployee, onNavigate }) {
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={incPage}
+          totalItems={increments.length}
+          pageSize={PAGE_SIZE}
+          onPageChange={setIncPage}
+        />
       </div>
 
       {/* 5 Insight Cards */}
@@ -747,7 +892,10 @@ export default function HRAnalyticsSection({ onSelectEmployee, onNavigate }) {
             <input
               type="text"
               value={dirSearch}
-              onChange={(e) => setDirSearch(e.target.value)}
+              onChange={(e) => {
+                setDirSearch(e.target.value);
+                setDirPage(1);
+              }}
               placeholder="Search..."
               className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
@@ -773,7 +921,9 @@ export default function HRAnalyticsSection({ onSelectEmployee, onNavigate }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredDirectory.map((emp) => (
+              {filteredDirectory
+                .slice((dirPage - 1) * PAGE_SIZE, dirPage * PAGE_SIZE)
+                .map((emp) => (
                 <tr key={emp.id} className="hover:bg-slate-50/70">
                   <td className="py-2.5 px-3 font-semibold text-slate-700">{emp.employee_code}</td>
                   <td className="py-2.5 px-3">
@@ -814,6 +964,12 @@ export default function HRAnalyticsSection({ onSelectEmployee, onNavigate }) {
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={dirPage}
+          totalItems={filteredDirectory.length}
+          pageSize={PAGE_SIZE}
+          onPageChange={setDirPage}
+        />
       </div>
 
       {performaEmpId && (

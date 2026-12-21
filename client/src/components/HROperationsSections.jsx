@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { formatOvertimeLabel } from '../utils/overtime';
+import Pagination from './Pagination';
 
 function formatDuration(mins) {
   if (mins == null) return '—';
@@ -37,6 +38,8 @@ export default function HROperationsSections({
   const [holidayTitle, setHolidayTitle] = useState('');
   const [holidayDate, setHolidayDate] = useState('');
   const [savingHoliday, setSavingHoliday] = useState(false);
+  const [payPage, setPayPage] = useState(1);
+  const PAY_PAGE_SIZE = 10;
 
   if (!operations) return null;
 
@@ -440,7 +443,7 @@ export default function HROperationsSections({
             <h3 className="text-sm font-bold text-slate-900">Overtime Summary ({currentMonth})</h3>
           </div>
           {overtimeEntries.length === 0 && overtimeList.length === 0 ? (
-            <p className="text-xs text-slate-500">No overtime logged past 05:30 PM this month.</p>
+            <p className="text-xs text-slate-500">No Worker overtime logged past 06:00 PM this month.</p>
           ) : (
             <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
               {(overtimeEntries.length > 0 ? overtimeEntries : overtimeList).map((o) => (
@@ -620,7 +623,9 @@ export default function HROperationsSections({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
-              {payrollSummary.map((p) => (
+              {payrollSummary
+                .slice((payPage - 1) * PAY_PAGE_SIZE, payPage * PAY_PAGE_SIZE)
+                .map((p) => (
                 <tr key={p.id} className="hover:bg-slate-50/60">
                   <td className="py-2.5 px-4 font-semibold text-slate-900 whitespace-nowrap">
                     {p.name}{' '}
@@ -649,6 +654,12 @@ export default function HROperationsSections({
             </tbody>
           </table>
         </div>
+        <Pagination
+          currentPage={payPage}
+          totalItems={payrollSummary.length}
+          pageSize={PAY_PAGE_SIZE}
+          onPageChange={setPayPage}
+        />
       </div>
     </div>
   );

@@ -168,6 +168,10 @@ export default function AttendanceCalendar({
               <span className="w-2.5 h-2.5 rounded-full bg-purple-500" />
               Holiday / Festival
             </span>
+            <span className="inline-flex items-center gap-1 text-slate-600">
+              <span className="w-2.5 h-2.5 rounded-full bg-slate-400" />
+              Week Off
+            </span>
           </div>
 
           {onMonthChange && (
@@ -213,24 +217,34 @@ export default function AttendanceCalendar({
           const bdays = cell.birthdays || [];
           const hol = cell.holiday;
           const isSelected = selectedDate === cell.date;
+          const isSpecialStatus =
+            rec?.status === 'holiday' || rec?.status === 'weekoff' || rec?.status === 'leave';
           const effectiveWorked =
-            rec?.worked_minutes != null
+            !isSpecialStatus && rec?.worked_minutes != null
               ? rec.worked_minutes + Math.min(Number(rec.late_minutes || 0), 30)
               : null;
           const effectiveStatus = rec
-            ? rec.status === 'absent'
-              ? 'absent'
-              : rec.worked_minutes != null && rec.worked_minutes <= 240 && !rec.gate_pass_out
+            ? isSpecialStatus
+              ? rec.status
+              : rec.status === 'absent'
                 ? 'absent'
-                : effectiveWorked != null && rec.worked_minutes > 240 && effectiveWorked < 510
-                  ? 'half_day'
-                  : rec.status
+                : rec.worked_minutes != null && rec.worked_minutes <= 240 && !rec.gate_pass_out
+                  ? 'absent'
+                  : effectiveWorked != null && rec.worked_minutes > 240 && effectiveWorked < 510
+                    ? 'half_day'
+                    : rec.status
             : null;
           const statusStyle = rec
             ? effectiveStatus === 'present'
               ? 'bg-emerald-50 border-emerald-200 text-emerald-900 hover:border-emerald-400'
               : effectiveStatus === 'half_day'
               ? 'bg-amber-50 border-amber-200 text-amber-900 hover:border-amber-400'
+              : effectiveStatus === 'holiday'
+              ? 'bg-purple-50 border-purple-200 text-purple-900 hover:border-purple-400'
+              : effectiveStatus === 'weekoff'
+              ? 'bg-slate-100 border-slate-300 text-slate-700 hover:border-slate-400'
+              : effectiveStatus === 'leave'
+              ? 'bg-indigo-50 border-indigo-200 text-indigo-900 hover:border-indigo-400'
               : 'bg-rose-50 border-rose-200 text-rose-900 hover:border-rose-400'
             : lv
             ? 'bg-indigo-50 border-indigo-200 text-indigo-900 hover:border-indigo-400'
@@ -279,6 +293,18 @@ export default function AttendanceCalendar({
                 <div className="text-[9px] sm:text-[10px] font-semibold leading-tight w-full space-y-0.5">
                   {effectiveStatus === 'absent' ? (
                     <div className="truncate">Absent</div>
+                  ) : effectiveStatus === 'holiday' ? (
+                    <div className="truncate text-purple-700" title={rec.note || 'Holiday'}>
+                      {rec.note && !rec.note.startsWith('Marked as') ? rec.note : 'Holiday'}
+                    </div>
+                  ) : effectiveStatus === 'weekoff' ? (
+                    <div className="truncate text-slate-600" title={rec.note || 'Week Off'}>
+                      Week Off
+                    </div>
+                  ) : effectiveStatus === 'leave' ? (
+                    <div className="truncate text-indigo-700" title={rec.note || 'Leave'}>
+                      Leave
+                    </div>
                   ) : (
                     <>
                       {rec.entry_time && (

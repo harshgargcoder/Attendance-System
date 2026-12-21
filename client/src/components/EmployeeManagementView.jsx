@@ -59,8 +59,25 @@ export default function EmployeeManagementView() {
   // Filters & pagination
   const [search, setSearch] = useState('');
   const [deptFilter, setDeptFilter] = useState('all');
+  const [factoryFilter, setFactoryFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
+
+  const getNextCodeForFactory = (factoryCode, empList = employees) => {
+    const prefix = String(factoryCode || 'YYU').trim().toUpperCase();
+    let maxNum = 0;
+    for (const e of empList) {
+      const code = String(e.employee_code || '').trim().toUpperCase();
+      const match = code.match(new RegExp(`^${prefix}-(\\d+)$`));
+      if (match) {
+        const n = Number(match[1]);
+        if (n > maxNum) maxNum = n;
+      }
+    }
+    const nextNum = maxNum + 1;
+    return `${prefix}-${String(nextNum).padStart(3, '0')}`;
+  };
 
   // Add Employee form
   const defaultNewEmp = {
@@ -68,6 +85,7 @@ export default function EmployeeManagementView() {
     employeeCode: '',
     email: '',
     department: 'Production',
+    factory: 'YYU',
     designation: 'Production Supervisor',
     phone: '',
     dateOfBirth: '',
@@ -75,8 +93,8 @@ export default function EmployeeManagementView() {
     empRole: 'Employee',
     joiningDate: new Date().toISOString().slice(0, 10),
     employmentType: 'Full Time',
-    shiftName: 'General (09:00 - 17:30)',
-    overtimePolicy: '30-min Slabs',
+    shiftName: 'Staff (09:00 - 17:30)',
+    overtimePolicy: 'Not Applicable',
     employmentStatus: 'active',
     reportingTo: '',
     remarks: '',
@@ -111,7 +129,7 @@ export default function EmployeeManagementView() {
 
   // Bulk upload CSV text & Excel/CSV file import state
   const [bulkText, setBulkText] = useState(
-    'name,employeeCode,email,department,designation,phone\nKiran Rao,YY-108,kiran@company.com,Engineering,QA Engineer,+91 9876543210'
+    'employeeCode,factory,name,fatherName,email,phone,category,department,designation,shiftName,joiningDate,dateOfBirth,salary,qualification,workingExperience,skillLevel,address,bankDetails,nationality,gender,maritalStatus,password\nYYF-221,YYF,Kiran Rao,Ramesh Rao,kiran@company.com,9876543210,S,Engineering,QA Engineer,Staff (09:00 - 17:30),2026-12-21,1995-04-12,42000,B.Tech,2 years,Skilled,Delhi,SBI 123456,Indian,Female,Single,emp123456\nFNF-001,FNF,Raju Verma,Mohan Verma,raju@company.com,9876543211,W,Production,Machine Operator,Worker (08:00 - 18:00),2026-12-21,1994-08-20,26000,ITI,3 years,Skilled,Noida,HDFC 654321,Indian,Male,Married,emp123456'
   );
   const [importRows, setImportRows] = useState([]);
   const [importFileName, setImportFileName] = useState('');
@@ -181,7 +199,7 @@ export default function EmployeeManagementView() {
 
   const handleDownloadSampleTemplate = () => {
     const sample =
-      'name,employeeCode,email,department,designation,phone,shiftName,joiningDate,dateOfBirth,password\nRohan Verma,YY-109,rohan@company.com,Production,Production Supervisor,+91 9876543210,General (09:00 - 17:30),2026-12-16,1996-05-14,admin123';
+      'employeeCode,factory,name,fatherName,email,phone,category,department,designation,shiftName,joiningDate,dateOfBirth,salary,qualification,workingExperience,skillLevel,address,bankDetails,nationality,gender,maritalStatus,password\nYYF-221,YYF,Rohan Verma,Suresh Verma,rohan@company.com,9876543210,S,Production,Production Supervisor,Staff (09:00 - 17:30),2026-12-21,1996-05-14,45000,B.Tech,2 years,Skilled,Delhi,SBI 001122,Indian,Male,Single,emp123456\nFNF-001,FNF,Amit Kumar,Rajesh Kumar,amit@company.com,9876543211,W,Production,Machine Operator,Worker (08:00 - 18:00),2026-12-21,1994-03-10,26000,ITI,3 years,Skilled,Noida,PNB 334455,Indian,Male,Married,emp123456';
     const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -210,7 +228,7 @@ export default function EmployeeManagementView() {
 
   useEffect(() => {
     setPage(1);
-  }, [search, deptFilter, statusFilter]);
+  }, [search, deptFilter, factoryFilter, categoryFilter, statusFilter]);
 
   if (selectedEmpId) {
     return (
@@ -243,6 +261,18 @@ export default function EmployeeManagementView() {
       if (!match) return false;
     }
     if (deptFilter !== 'all' && e.department !== deptFilter) return false;
+    if (
+      factoryFilter !== 'all' &&
+      String(e.factory || 'YYU').toUpperCase() !== factoryFilter
+    ) {
+      return false;
+    }
+    if (
+      categoryFilter !== 'all' &&
+      String(e.category || 'S').toUpperCase() !== categoryFilter
+    ) {
+      return false;
+    }
     if (statusFilter === 'on_leave' && !e.on_leave_today) return false;
     if (
       statusFilter !== 'all' &&
@@ -314,6 +344,7 @@ export default function EmployeeManagementView() {
         email: newEmp.email,
         employeeCode: newEmp.employeeCode,
         department: newEmp.department,
+        factory: newEmp.factory || 'YYU',
         designation: newEmp.designation,
         phone: newEmp.phone,
         password: newEmp.password,
@@ -322,7 +353,7 @@ export default function EmployeeManagementView() {
         shiftName: newEmp.shiftName,
         employmentStatus: newEmp.employmentStatus,
         role: 'employee',
-        reportingTo: newEmp.reportingTo ? Number(newEmp.reportingTo) : null,
+        reportingTo: newEmp.reportingTo ? String(newEmp.reportingTo) : null,
         category: newEmp.category || 'S',
         fatherName: newEmp.fatherName || '',
         workingExperience: newEmp.workingExperience || '',
@@ -334,8 +365,12 @@ export default function EmployeeManagementView() {
         nationality: newEmp.nationality || 'Indian',
         gender: newEmp.gender || '',
         maritalStatus: newEmp.maritalStatus || '',
-        document1: newEmp.document1 || null,
-        document2: newEmp.document2 || null,
+        document1: newEmp.document1 || '',
+        document1Name: newEmp.document1Name || '',
+        document2: newEmp.document2 || '',
+        document2Name: newEmp.document2Name || '',
+        photoUrl: newEmp.photoUrl || '',
+        photoName: newEmp.photoName || '',
       });
       setMessage(
         `Added ${res.employee.name} (${res.employee.employee_code}). Employee can now log in with password "${newEmp.password}".`
@@ -370,14 +405,46 @@ export default function EmployeeManagementView() {
       if (lines.length < 2) {
         throw new Error('Provide a header row and at least one employee row.');
       }
+      const headers = lines[0].split(',').map((h) => h.trim());
       const rows = lines.slice(1).map((line) => {
-        const [name, employeeCode, email, department, designation, phone] = line
-          .split(',')
-          .map((s) => (s || '').trim());
-        return { name, employeeCode, email, department, designation, phone };
+        const cols = line.split(',').map((s) => (s || '').trim());
+        const obj = {};
+        headers.forEach((h, i) => {
+          obj[h] = cols[i] ?? '';
+        });
+        const cat = String(obj.category || obj.cat || 'S').toUpperCase() === 'W' ? 'W' : 'S';
+        return {
+          name: obj.name || '',
+          employeeCode: obj.employeeCode || obj.employee_code || obj.code || '',
+          factory: String(obj.factory || 'YYF').trim().toUpperCase(),
+          fatherName: obj.fatherName || obj.father_name || '',
+          email: obj.email || '',
+          phone: obj.phone || obj.contact || '',
+          category: cat,
+          department: obj.department || obj.dept || 'Engineering',
+          designation: obj.designation || '',
+          shiftName:
+            obj.shiftName ||
+            obj.shift_name ||
+            (cat === 'W' ? 'Worker (08:00 - 18:00)' : 'Staff (09:00 - 17:30)'),
+          joiningDate: obj.joiningDate || obj.joining_date || null,
+          dateOfBirth: obj.dateOfBirth || obj.date_of_birth || null,
+          salary: Number(obj.salary || 0),
+          qualification: obj.qualification || '',
+          workingExperience: obj.workingExperience || obj.working_experience || '',
+          skillLevel: obj.skillLevel || obj.skill_level || '',
+          address: obj.address || '',
+          bankDetails: obj.bankDetails || obj.bank_details || '',
+          nationality: obj.nationality || 'Indian',
+          gender: obj.gender || '',
+          maritalStatus: obj.maritalStatus || obj.marital_status || '',
+          password: obj.password || 'emp123456',
+        };
       });
       const res = await api.bulkCreateEmployees(rows);
-      setMessage(`Bulk upload complete: ${res.created} created, ${res.skipped} skipped.`);
+      const createdCount = res.createdCount ?? res.created ?? 0;
+      const errCount = res.errors?.length ?? res.skipped ?? 0;
+      setMessage(`Bulk upload complete: ${createdCount} created, ${errCount} failed/skipped.`);
       setActiveTab('directory');
       await loadEmployees();
     } catch (err) {
@@ -389,19 +456,62 @@ export default function EmployeeManagementView() {
 
   const handleExportDirectoryCsv = () => {
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const headers = ['Code', 'Name', 'Email', 'Department', 'Designation', 'Phone', 'Joining Date', 'Status'];
+    const headers = [
+      'Code',
+      'Factory',
+      'Category',
+      'Name',
+      'Father Name',
+      'Email',
+      'Phone',
+      'Department',
+      'Designation',
+      'Shift',
+      'Joining Date',
+      'Date of Birth',
+      'Salary',
+      'Qualification',
+      'Working Exp',
+      'Skill Level',
+      'Address',
+      'Bank Details',
+      'Nationality',
+      'Gender',
+      'Marital Status',
+      'Status',
+      'Month Late (min)',
+      'Month GP (min)',
+      'Bonus Eligible (+1d)',
+    ];
     const lines = [headers.map(esc).join(',')];
     for (const emp of filtered) {
       lines.push(
         [
           emp.employee_code,
+          emp.factory || 'YYU',
+          emp.category || 'S',
           emp.name,
+          emp.father_name || '',
           emp.email,
+          emp.phone || '',
           emp.department,
           emp.designation || '',
-          emp.phone || '',
+          emp.shift_name || '',
           emp.joining_date || '',
+          emp.date_of_birth || '',
+          emp.salary ?? 0,
+          emp.qualification || '',
+          emp.working_experience || '',
+          emp.skill_level || '',
+          emp.address || '',
+          emp.bank_details || '',
+          emp.nationality || '',
+          emp.gender || '',
+          emp.marital_status || '',
           emp.on_leave_today ? 'On Leave' : emp.employment_status || 'active',
+          emp.monthly_late_minutes ?? 0,
+          emp.monthly_gate_pass_minutes ?? 0,
+          emp.monthly_bonus_eligible ? 'Yes' : 'No',
         ]
           .map(esc)
           .join(',')
@@ -535,6 +645,17 @@ export default function EmployeeManagementView() {
               />
             </div>
             <select
+              value={factoryFilter}
+              onChange={(e) => setFactoryFilter(e.target.value)}
+              className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white font-semibold"
+            >
+              <option value="all">All Factories</option>
+              <option value="YYU">YYU</option>
+              <option value="FNF">FNF</option>
+              <option value="YFT">YFT</option>
+              <option value="YYF">YYF</option>
+            </select>
+            <select
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
               className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white"
@@ -545,6 +666,15 @@ export default function EmployeeManagementView() {
                   {d}
                 </option>
               ))}
+            </select>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white font-medium"
+            >
+              <option value="all">All Categories</option>
+              <option value="S">Staff (S)</option>
+              <option value="W">Worker (W)</option>
             </select>
             <select
               value={statusFilter}
@@ -561,7 +691,9 @@ export default function EmployeeManagementView() {
               type="button"
               onClick={() => {
                 setSearch('');
+                setFactoryFilter('all');
                 setDeptFilter('all');
+                setCategoryFilter('all');
                 setStatusFilter('all');
               }}
               className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
@@ -589,17 +721,18 @@ export default function EmployeeManagementView() {
             {loading ? (
               <div className="p-8 text-center text-sm text-slate-500">Loading employees...</div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
+              <div className="overflow-x-auto lg:overflow-x-visible">
+                <table className="w-full text-left border-collapse text-[11px]">
                   <thead>
-                    <tr className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-bold text-slate-500 uppercase">
-                      <th className="py-3 px-4">Employee</th>
-                      <th className="py-3 px-4">Code</th>
-                      <th className="py-3 px-4">Department</th>
-                      <th className="py-3 px-4">Designation</th>
-                      <th className="py-3 px-4">Joining Date</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4 text-right">Actions</th>
+                    <tr className="border-b border-slate-100 bg-slate-50/70 text-[10px] font-bold text-slate-500 uppercase tracking-wide whitespace-nowrap">
+                      <th className="py-2.5 px-2.5">Employee</th>
+                      <th className="py-2.5 px-2">Code</th>
+                      <th className="py-2.5 px-2">Dept</th>
+                      <th className="py-2.5 px-2">Designation</th>
+                      <th className="py-2.5 px-2">Policy Status</th>
+                      <th className="py-2.5 px-2">Joined</th>
+                      <th className="py-2.5 px-2">Status</th>
+                      <th className="py-2.5 px-2.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -651,7 +784,7 @@ export default function EmployeeManagementView() {
                                 type="button"
                                 onClick={() => setSelectedEmpId(emp.id)}
                                 title={`Open ${emp.name} details`}
-                                className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold text-xs hover:bg-indigo-100 hover:underline cursor-pointer"
+                                className="px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-bold text-xs whitespace-nowrap inline-block hover:bg-indigo-100 hover:underline cursor-pointer"
                               >
                                 {emp.employee_code}
                               </button>
@@ -663,16 +796,53 @@ export default function EmployeeManagementView() {
                                 {emp.department}
                               </span>
                             </td>
-                            <td className="py-3 px-4 text-slate-700">{emp.designation || '—'}</td>
-                            <td className="py-3 px-4 text-slate-600 whitespace-nowrap">
+                            <td className="py-2.5 px-2 text-slate-700 max-w-[130px] truncate" title={emp.designation || ''}>
+                              {emp.designation || '—'}
+                            </td>
+                            <td className="py-2.5 px-2">
+                              <div className="flex flex-wrap items-center gap-1 text-[10px] font-semibold">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full ${
+                                    emp.monthly_late_minutes > 30
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : emp.monthly_late_minutes > 0
+                                      ? 'bg-amber-100 text-amber-700'
+                                      : 'bg-slate-100 text-slate-600'
+                                  }`}
+                                >
+                                  Late: {emp.monthly_late_minutes || 0}/30m
+                                </span>
+                                {emp.monthly_gate_pass_minutes > 0 && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full ${
+                                      emp.monthly_gate_pass_exceeded
+                                        ? 'bg-rose-100 text-rose-700'
+                                        : 'bg-indigo-50 text-indigo-700'
+                                    }`}
+                                  >
+                                    GP: {(emp.monthly_gate_pass_minutes / 60).toFixed(1)}/3h
+                                  </span>
+                                )}
+                                {emp.monthly_late_half_days > 0 ? (
+                                  <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">
+                                    -{emp.monthly_late_half_days * 0.5}d
+                                  </span>
+                                ) : emp.monthly_bonus_eligible ? (
+                                  <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">
+                                    +1d Bonus OK
+                                  </span>
+                                ) : null}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-2 text-slate-600 whitespace-nowrap">
                               <span className="inline-flex items-center gap-1">
-                                <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                                <Calendar className="w-3 h-3 text-slate-400" />
                                 {emp.joining_date || '—'}
                               </span>
                             </td>
-                            <td className="py-3 px-4">
+                            <td className="py-2.5 px-2 whitespace-nowrap">
                               <span
-                                className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                                className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap ${
                                   empStatus === 'active'
                                     ? 'bg-emerald-100 text-emerald-700'
                                     : empStatus === 'on_leave'
@@ -1097,9 +1267,8 @@ export default function EmployeeManagementView() {
                     onChange={(e) => setNewEmp({ ...newEmp, shiftName: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value="General (09:00 - 17:30)">General Shift (09:00 AM - 05:30 PM)</option>
-                    <option value="Morning (06:00 - 14:30)">Morning Shift (06:00 AM - 02:30 PM)</option>
-                    <option value="Night (22:00 - 06:30)">Night Shift (10:00 PM - 06:30 AM)</option>
+                    <option value="Staff (09:00 - 17:30)">Staff (09:00 AM - 05:30 PM)</option>
+                    <option value="Worker (08:00 - 18:00)">Worker (08:00 AM - 06:00 PM)</option>
                   </select>
                 </div>
                 <div>
@@ -1111,8 +1280,8 @@ export default function EmployeeManagementView() {
                     onChange={(e) => setNewEmp({ ...newEmp, overtimePolicy: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value="30-min Slabs">Enabled (30 min, 1 hr, 1 hr 30 min, 2 hr...)</option>
-                    <option value="Not Applicable">Not Applicable</option>
+                    <option value="Not Applicable">Not Applicable (Staff — No OT)</option>
+                    <option value="Worker Whole Hours">Workers Only — Full Hours after 06:00 PM</option>
                   </select>
                 </div>
               </div>
@@ -1133,7 +1302,10 @@ export default function EmployeeManagementView() {
                 <strong>Designation:</strong> Employee&apos;s job title, e.g., Production Supervisor, Software Engineer
               </p>
               <p>
-                <strong>Overtime:</strong> Calculated in 30-min slabs after 05:30 PM (30m, 1h, 1h 30m, 2h...)
+                <strong>Shift:</strong> Staff (09:00 AM – 05:30 PM, 8.5h) · Worker (08:00 AM – 06:00 PM, 10h)
+              </p>
+              <p>
+                <strong>Overtime:</strong> Staff: No OT · Workers: Strict full hours after 06:00 PM (perDay ÷ 10)
               </p>
             </div>
           </div>
@@ -1212,10 +1384,42 @@ export default function EmployeeManagementView() {
                 />
               </div>
               <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Factory</label>
+                <select
+                  value={newEmp.factory || 'YYU'}
+                  onChange={(e) => {
+                    const nextFactory = e.target.value;
+                    const nextCode = getNextCodeForFactory(nextFactory);
+                    setNewEmp((prev) => ({
+                      ...prev,
+                      factory: nextFactory,
+                      employeeCode: nextCode,
+                    }));
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white font-semibold"
+                >
+                  <option value="YYU">YYU</option>
+                  <option value="FNF">FNF</option>
+                  <option value="YFT">YFT</option>
+                  <option value="YYF">YYF</option>
+                </select>
+                <p className="text-[10px] text-indigo-600 mt-0.5 font-medium">
+                  Next auto code: <strong>{getNextCodeForFactory(newEmp.factory || 'YYU')}</strong>
+                </p>
+              </div>
+              <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">Category</label>
                 <select
                   value={newEmp.category}
-                  onChange={(e) => setNewEmp({ ...newEmp, category: e.target.value })}
+                  onChange={(e) => {
+                    const cat = e.target.value;
+                    setNewEmp({
+                      ...newEmp,
+                      category: cat,
+                      shiftName: cat === 'W' ? 'Worker (08:00 - 18:00)' : 'Staff (09:00 - 17:30)',
+                      overtimePolicy: cat === 'W' ? 'Worker Whole Hours' : 'Not Applicable',
+                    });
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
                 >
                   <option value="S">Staff (S)</option>
@@ -1255,13 +1459,17 @@ export default function EmployeeManagementView() {
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">Skill Level During Join</label>
-                <input
-                  type="text"
+                <select
                   value={newEmp.skillLevel}
                   onChange={(e) => setNewEmp({ ...newEmp, skillLevel: e.target.value })}
-                  placeholder="e.g. Skilled / Level 4"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
-                />
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white"
+                >
+                  <option value="">Select Skill Level</option>
+                  <option value="Unskilled">Unskilled</option>
+                  <option value="Semi-Skilled">Semi-Skilled</option>
+                  <option value="Skilled">Skilled</option>
+                  <option value="Highly Skilled">Highly Skilled</option>
+                </select>
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">Qualification</label>
@@ -1313,26 +1521,91 @@ export default function EmployeeManagementView() {
                   <option value="Married">Married</option>
                 </select>
               </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Document-1 URL</label>
-                <input
-                  type="text"
-                  value={newEmp.document1}
-                  onChange={(e) => setNewEmp({ ...newEmp, document1: e.target.value })}
-                  placeholder="https://... or doc reference"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-600 mb-1">Document-2 URL</label>
-                <input
-                  type="text"
-                  value={newEmp.document2}
-                  onChange={(e) => setNewEmp({ ...newEmp, document2: e.target.value })}
-                  placeholder="https://... or doc reference"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs"
-                />
-              </div>
+              {[
+                { label: 'Document 1 - Address Proof', key: 'document1', nameKey: 'document1Name', accept: '.pdf,.jpg,.jpeg,.png,.doc,.docx' },
+                { label: 'Document 2 - Bank Pass Book', key: 'document2', nameKey: 'document2Name', accept: '.pdf,.jpg,.jpeg,.png,.doc,.docx' },
+                { label: 'Photo', key: 'photoUrl', nameKey: 'photoName', accept: 'image/*' },
+              ].map((docField) => (
+                <div
+                  key={docField.key}
+                  className="sm:col-span-2 lg:col-span-4 p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <label className="text-[11px] font-semibold text-slate-700">
+                      {docField.label} (Upload File or Paste Link)
+                    </label>
+                    {newEmp[docField.key] && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewEmp((prev) => ({
+                            ...prev,
+                            [docField.key]: '',
+                            [docField.nameKey]: '',
+                          }))
+                        }
+                        className="text-[11px] font-semibold text-rose-600 hover:underline"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="file"
+                      accept={docField.accept}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (file.size > 700 * 1024) {
+                          setError('File is larger than 700 KB. Please use the Paste Link option (Google Drive / URL) for large files.');
+                          return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          setNewEmp((prev) => ({
+                            ...prev,
+                            [docField.key]: String(reader.result || ''),
+                            [docField.nameKey]: file.name,
+                          }));
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px]"
+                    />
+                    <input
+                      type="url"
+                      placeholder={`Or paste ${docField.label} link (Google Drive / URL)`}
+                      value={
+                        String(newEmp[docField.key] || '').startsWith('data:')
+                          ? ''
+                          : newEmp[docField.key] || ''
+                      }
+                      onChange={(e) =>
+                        setNewEmp((prev) => ({
+                          ...prev,
+                          [docField.key]: e.target.value,
+                          [docField.nameKey]: e.target.value ? `${docField.label} Link` : '',
+                        }))
+                      }
+                      className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-xs"
+                    />
+                  </div>
+                  {newEmp[docField.key] && (
+                    <div className="text-[11px] text-emerald-700 font-semibold flex items-center gap-2">
+                      <span>Attached: {newEmp[docField.nameKey] || docField.label}</span>
+                      <a
+                        href={newEmp[docField.key]}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-indigo-600 underline"
+                      >
+                        Open / Preview
+                      </a>
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           </div>
 

@@ -20,6 +20,7 @@ import {
   ClipboardList,
   CalendarDays,
   BarChart3,
+  Wallet,
   Settings,
   User,
   Lock,
@@ -47,6 +48,7 @@ import EmployeeProfileView from './components/EmployeeProfileView';
 import EmployeeWorkspaceViews from './components/EmployeeWorkspaceViews';
 import HRWorkspaceViews from './components/HRWorkspaceViews';
 import EmployeeManagementView from './components/EmployeeManagementView';
+import PayrollView from './components/PayrollView';
 import SettingsPoliciesView from './components/SettingsPoliciesView';
 import ProfileModal from './components/ProfileModal';
 import BrandLogo from './components/BrandLogo';
@@ -359,6 +361,7 @@ export default function App() {
     { id: 'employees', label: 'Employee Management', icon: Users, group: 'WORKFORCE' },
     { id: 'shifts', label: 'Shift Management', icon: Clock, group: 'WORKFORCE' },
     { id: 'holidays', label: 'Holiday & Calendar', icon: CalendarDays, group: 'WORKFORCE' },
+    { id: 'payroll', label: 'Payroll', icon: Wallet, group: 'INSIGHTS' },
     { id: 'reports', label: 'Reports & Analytics', icon: BarChart3, group: 'INSIGHTS' },
     { id: 'profile', label: 'Settings & Policies', icon: Settings, group: 'ADMIN' },
   ];
@@ -630,13 +633,19 @@ export default function App() {
                 </div>
                 <div className="text-[11px] text-slate-600 space-y-0.5">
                   <p>
-                    Shift: <strong className="text-slate-800">09:00 AM – 05:30 PM</strong>
+                    Staff: <strong className="text-slate-800">09:00–17:30</strong> (No OT)
                   </p>
                   <p>
-                    Late Limit: <strong className="text-slate-800">30 min / month</strong>
+                    Worker: <strong className="text-slate-800">08:00–18:00</strong> (OT &gt;6PM, full hr)
                   </p>
                   <p>
-                    Half Day: <strong className="text-slate-800">&lt;= 4 hrs worked</strong>
+                    Gate Pass: <strong className="text-slate-800">2h/day · 3h/mo</strong> (&gt;2h = HD)
+                  </p>
+                  <p>
+                    Late: <strong className="text-slate-800">&gt;10m · 30m/mo</strong> (3rd = HD)
+                  </p>
+                  <p>
+                    Duty &lt;4h: <strong className="text-rose-700">Absent</strong> · Bonus: <strong className="text-emerald-700">+1d</strong>
                   </p>
                 </div>
                 {!isHR && empLateSummary && (
@@ -1079,6 +1088,9 @@ export default function App() {
               initialFilter="pending"
               onSelectEmployee={openEmployeeDetails}
             />
+          )}
+          {activeTab === 'payroll' && isHR && (
+            <PayrollView key={`payroll-${refreshKey}`} />
           )}
           {(activeTab === 'shifts' || activeTab === 'holidays' || activeTab === 'reports') &&
             isHR && (

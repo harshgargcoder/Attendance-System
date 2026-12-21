@@ -22,7 +22,10 @@ import {
 import { auth, db } from './firebase';
 import {
   DEFAULT_SETTINGS,
+  HALF_DAY_THRESHOLD_MINUTES,
+  MAX_DAILY_GATE_PASS_MINUTES,
   MONTHLY_LATE_LIMIT_MINUTES,
+  calcGatePassMinutes,
   calcLateMinutes,
   calcOvertimeMinutes,
   calcWorkedMinutes,
@@ -45,6 +48,7 @@ import {
   getHRAnalytics,
   getMonthlyHRReport,
 } from './services/firebaseAnalytics';
+import * as XLSX from 'xlsx';
 import { shareOrDownloadFile } from './utils/exportFile';
 import { getGoogleIndianHolidays } from './services/indianHolidays';
 
@@ -95,7 +99,7 @@ async function seedDemoUsersIfNeeded() {
       name: 'HR Admin',
       email: 'hr@company.com',
       role: 'hr',
-      employee_code: 'HR-001',
+      employee_code: 'YYF-001',
       department: 'Human Resources',
       designation: 'HR Manager',
       phone: '',
@@ -118,7 +122,7 @@ async function seedDemoUsersIfNeeded() {
       name: 'Alex Sharma',
       email: 'emp101@company.com',
       role: 'employee',
-      employee_code: 'YY-101',
+      employee_code: 'YYF-101',
       department: 'Engineering',
       designation: 'Software Engineer',
       phone: '9876543210',
@@ -255,30 +259,39 @@ export const api = {
     if (password.length < 6) throw new Error('Password must be at least 6 characters');
 
     const uid = await createAuthUserWithSecondary(email, password);
+    const category = String(payload.category || 'S').toUpperCase() === 'W' ? 'W' : 'S';
+    const defaultShift = category === 'W' ? 'Worker (08:00 - 18:00)' : 'Staff (09:00 - 17:30)';
     const empDoc = {
       name: String(payload.name || '').trim(),
       email,
       role: 'employee',
       employee_code: String(payload.employeeCode || payload.employee_code || '').trim() || null,
       department: String(payload.department || 'Engineering').trim(),
+      factory: String(payload.factory || 'YYU').trim().toUpperCase(),
       designation: String(payload.designation || '').trim(),
       phone: String(payload.phone || '').trim(),
-      shift_name: String(payload.shiftName || payload.shift_name || 'General (09:00 - 17:30)'),
-      employment_status: payload.employment_status || 'active',
+      shift_name: String(payload.shiftName || payload.shift_name || defaultShift),
+      employment_status: payload.employment_status || payload.employmentStatus || 'active',
       joining_date: payload.joining_date || payload.joiningDate || null,
       date_of_birth: payload.date_of_birth || payload.dateOfBirth || null,
       reporting_to: payload.reporting_to || payload.reportingTo || null,
-      category: payload.category || 'S',
+      category,
       father_name: payload.father_name || payload.fatherName || '',
-      working_experience: payload.working_experience || '',
-      skill_level: payload.skill_level || '',
+      working_experience: payload.working_experience || payload.workingExperience || '',
+      skill_level: payload.skill_level || payload.skillLevel || '',
       qualification: payload.qualification || '',
       address: payload.address || '',
-      bank_details: payload.bank_details || '',
+      bank_details: payload.bank_details || payload.bankDetails || '',
       salary: Number(payload.salary || 0),
       nationality: payload.nationality || 'Indian',
       gender: payload.gender || '',
-      marital_status: payload.marital_status || '',
+      marital_status: payload.marital_status || payload.maritalStatus || '',
+      document_1: payload.document_1 || payload.document1 || '',
+      document_1_name: payload.document_1_name || payload.document1Name || '',
+      document_2: payload.document_2 || payload.document2 || '',
+      document_2_name: payload.document_2_name || payload.document2Name || '',
+      photo_url: payload.photo_url || payload.photoUrl || '',
+      photo_name: payload.photo_name || payload.photoName || '',
       created_at: new Date().toISOString(),
     };
     await setDoc(doc(db, 'users', uid), empDoc);
@@ -305,6 +318,7 @@ export const api = {
     if (current.role !== 'hr') throw new Error('HR access required');
     const fieldMap = {
       employeeCode: 'employee_code',
+      factory: 'factory',
       shiftName: 'shift_name',
       joiningDate: 'joining_date',
       dateOfBirth: 'date_of_birth',
@@ -393,10 +407,33 @@ export const api = {
     return { ok: true };
   },
 
-  getMonthlyHRReport: async (month) => {
+  getMonthlyHRReport: async (month, department = 'all') => {
     const user = await requireCurrentUser();
     if (user.role !== 'hr') throw new Error('HR access required');
-    return getMonthlyHRReport(month);
+    return getMonthlyHRReport(month, department);
+  },
+
+  savePayrollOverride: async (month, employeeId, override) => {
+    const user = await requireCurrentUser();
+    if (user.role !== 'hr') throw new Error('HR access required');
+    const docRef = doc(db, 'company_settings', `payroll_overrides_${month}`);
+    const snap = await getDoc(docRef);
+    const current = snap.exists() ? snap.data()?.overrides || {} : {};
+    if (override === null) {
+      delete current[employeeId];
+    } else {
+      current[employeeId] = {
+        ...override,
+        updated_by: user.id,
+        updated_at: new Date().toISOString(),
+      };
+    }
+    await setDoc(docRef, {
+      month,
+      overrides: current,
+      updated_at: new Date().toISOString(),
+    });
+    return { success: true };
   },
 
   getEmployees: async (dateParam) => {
@@ -422,13 +459,49 @@ export const api = {
         const empAtt = allAtt.filter((a) => a.employee_id === e.id);
         const todayRec = empAtt.find((a) => a.date === date);
         const monthAtt = empAtt.filter((a) => String(a.date || '').startsWith(month));
-        const present = empAtt.filter((a) => a.status === 'present').length;
-        const halfDay = empAtt.filter((a) => a.status === 'half_day').length;
-        const total = empAtt.length;
-        const monthlyLate = monthAtt.reduce((s, a) => s + Number(a.late_minutes || 0), 0);
-        const onLeaveToday = allLeaves.some(
-          (l) => l.employee_id === e.id && l.status === 'approved' && l.start_date <= date && l.end_date >= date
+        const workingAtt = empAtt.filter(
+          (a) => a.status !== 'weekoff' && a.status !== 'holiday'
         );
+        const present = workingAtt.filter((a) => a.status === 'present').length;
+        const halfDay = workingAtt.filter((a) => a.status === 'half_day').length;
+        const total = workingAtt.length;
+        const monthlyLate = monthAtt.reduce(
+          (s, a) => s + (Number(a.late_minutes || 0) > 10 ? Number(a.late_minutes || 0) : 0),
+          0
+        );
+        const monthlyLateCount = monthAtt.filter((a) => Number(a.late_minutes || 0) > 10).length;
+        const monthlyLateHalfDays =
+          monthlyLate > MONTHLY_LATE_LIMIT_MINUTES ? Math.floor(monthlyLateCount / 3) : 0;
+        const monthlyGatePassMinutes = monthAtt.reduce(
+          (s, a) => s + calcGatePassMinutes(a),
+          0
+        );
+        const monthlyAbsent = monthAtt.filter((a) => a.status === 'absent').length;
+        const monthlyHalf = monthAtt.filter((a) => a.status === 'half_day').length;
+        const monthlyHolidays = monthAtt.filter((a) => a.status === 'holiday').length;
+        const monthlyWeekoffs = monthAtt.filter((a) => a.status === 'weekoff').length;
+        const monthlyManualLeaves = monthAtt.filter((a) => a.status === 'leave').length;
+        const monthlyApprovedLeaves = allLeaves.filter(
+          (l) =>
+            l.employee_id === e.id &&
+            l.status === 'approved' &&
+            String(l.start_date || '').slice(0, 7) <= month &&
+            String(l.end_date || '').slice(0, 7) >= month
+        ).length;
+        const onLeaveToday = allLeaves.some(
+          (l) =>
+            l.employee_id === e.id &&
+            l.status === 'approved' &&
+            l.start_date <= date &&
+            l.end_date >= date
+        );
+        const todayGatePassMinutes = todayRec ? calcGatePassMinutes(todayRec) : 0;
+        const monthlyBonusEligible =
+          monthlyAbsent === 0 &&
+          monthlyHalf === 0 &&
+          monthlyManualLeaves === 0 &&
+          monthlyApprovedLeaves === 0 &&
+          monthlyLateHalfDays === 0;
         return {
           ...e,
           on_leave_today: onLeaveToday,
@@ -441,6 +514,7 @@ export const api = {
           today_marked_by_role: todayRec?.marked_by_role || null,
           today_gate_pass_out: todayRec?.gate_pass_out || null,
           today_gate_pass_in: todayRec?.gate_pass_in || null,
+          today_gate_pass_minutes: todayGatePassMinutes,
           today_gate_pass_reason: todayRec?.gate_pass_reason || '',
           today_gate_pass_approved_by: todayRec?.gate_pass_approved_by || '',
           today_note: todayRec?.note || '',
@@ -448,7 +522,14 @@ export const api = {
           half_day_count: halfDay,
           total_count: total,
           monthly_late_minutes: monthlyLate,
+          monthly_late_count: monthlyLateCount,
+          monthly_late_half_days: monthlyLateHalfDays,
           monthly_late_remaining: Math.max(MONTHLY_LATE_LIMIT_MINUTES - monthlyLate, 0),
+          monthly_gate_pass_minutes: monthlyGatePassMinutes,
+          monthly_gate_pass_exceeded: monthlyGatePassMinutes > 180,
+          monthly_holiday_count: monthlyHolidays,
+          monthly_weekoff_count: monthlyWeekoffs,
+          monthly_bonus_eligible: monthlyBonusEligible,
           attendance_rate: total > 0 ? Math.round(((present + halfDay * 0.5) / total) * 100) : 0,
         };
       }),
@@ -522,12 +603,31 @@ export const api = {
     const updates = {
       status,
       decision_by: user.id,
+      decision_by_name: user.name || '',
       decision_note: payload.decisionNote || '',
       decided_at: new Date().toISOString(),
+      hr_notified: true,
     };
     await updateDoc(doc(db, 'permission_requests', id), updates);
     const snap = await getDoc(doc(db, 'permission_requests', id));
-    return { permission: { id, ...snap.data() } };
+    const perm = { id, ...snap.data() };
+
+    // Notify HR when Team Leader (or non-HR) approves/rejects a Gate Pass / Permission
+    if (user.role !== 'hr') {
+      const empSnap = await getDoc(doc(db, 'users', perm.employee_id)).catch(() => null);
+      const emp = empSnap?.exists() ? empSnap.data() : {};
+      await addDoc(collection(db, 'notifications'), {
+        recipient_role: 'hr',
+        employee_id: perm.employee_id,
+        permission_id: id,
+        type: 'gate_pass_decision',
+        title: `Gate Pass ${status.toUpperCase()}: ${emp.name || 'Employee'} (${emp.employee_code || ''})`,
+        message: `Team Leader ${user.name || ''} ${status} ${emp.name || 'Employee'}'s ${perm.permission_type || 'Gate Pass'} request for ${perm.date || ''}.${payload.decisionNote ? ` Note: ${payload.decisionNote}` : ''}`,
+        is_read: false,
+        created_at: new Date().toISOString(),
+      });
+    }
+    return { permission: perm };
   },
 
   getEmployeeDetails: async (idOrCode, monthParam) => {
@@ -719,18 +819,38 @@ export const api = {
     };
 
     merged.late_minutes =
-      merged.status === 'absent'
+      merged.status === 'absent' ||
+      merged.status === 'holiday' ||
+      merged.status === 'weekoff' ||
+      merged.status === 'leave'
         ? 0
         : calcLateMinutes(merged.entry_time, shift.start_time, shift.grace_minutes);
     merged.worked_minutes = calcWorkedMinutes(merged);
-    merged.overtime_minutes = calcOvertimeMinutes(merged.overtime_from, merged.overtime_to);
+    merged.overtime_minutes = calcOvertimeMinutes(
+      merged.overtime_from,
+      merged.overtime_to,
+      emp.category || 'S'
+    );
 
+    const recGatePassMins = calcGatePassMinutes(merged);
+    const isSpecial =
+      merged.status === 'holiday' || merged.status === 'weekoff' || merged.status === 'leave';
+
+    // Rule 6: Duty < 4 hours (240 min) is treated as full-day Absent
     if (
+      !isSpecial &&
       merged.worked_minutes != null &&
       merged.worked_minutes > 0 &&
       merged.worked_minutes < Number(shift.half_day_hours || 4) * 60 &&
-      merged.status === 'present' &&
+      recGatePassMins === 0 &&
       user.role !== 'hr'
+    ) {
+      merged.status = 'absent';
+    } else if (
+      // Rule 5: Gate pass > 2 hours (120 min) is treated as Half Day
+      !isSpecial &&
+      recGatePassMins > MAX_DAILY_GATE_PASS_MINUTES &&
+      merged.status === 'present'
     ) {
       merged.status = 'half_day';
     }
@@ -754,6 +874,60 @@ export const api = {
 
     const monthlyLateSummary = await getMonthlyLateSummary(targetEmpId, date.slice(0, 7));
     return { record: { id: docId, ...merged }, monthlyLateSummary };
+  },
+
+  requestProfileCorrection: async ({ field, currentValue = '', correctValue = '', reason = '' }) => {
+    const user = await requireCurrentUser();
+    if (!field || !String(correctValue || '').trim()) {
+      throw new Error('Please select a field and enter the correct value');
+    }
+    const payload = {
+      recipient_role: 'hr',
+      employee_id: user.id,
+      type: 'profile_correction_request',
+      title: `Data Correction Request: ${user.name || 'Employee'} (${user.employee_code || ''})`,
+      message: `${user.name || 'Employee'} requested to update "${field}" from "${currentValue || '—'}" to "${correctValue}". Reason: ${reason || 'Data mismatch'}`,
+      field_name: field,
+      current_value: String(currentValue || ''),
+      requested_value: String(correctValue || ''),
+      reason: String(reason || ''),
+      is_read: false,
+      created_at: new Date().toISOString(),
+    };
+    const docRef = await addDoc(collection(db, 'notifications'), payload);
+    return { id: docRef.id, ...payload };
+  },
+
+  reportMissedPunch: async (type = 'in') => {
+    const user = await requireCurrentUser();
+    if (user.role === 'hr') return null;
+    const today = formatDateISO();
+    const docId = `missed_${user.id}_${today}_${type}`;
+    const existing = await getDoc(doc(db, 'notifications', docId));
+    if (existing.exists()) return existing.data();
+
+    const isWorker = String(user.category || 'S').toUpperCase() === 'W';
+    const label = type === 'out' ? 'Punch Out' : 'Punch In';
+    const windowText =
+      type === 'out'
+        ? isWorker
+          ? '06:00 PM – 07:00 PM'
+          : '05:30 PM – 06:30 PM'
+        : isWorker
+        ? '08:00 AM – 09:00 AM'
+        : '09:00 AM – 10:00 AM';
+
+    const payload = {
+      recipient_role: 'hr',
+      employee_id: user.id,
+      type: type === 'out' ? 'missed_punch_out' : 'missed_punch_in',
+      title: `Missed ${label}: ${user.name || 'Employee'} (${user.employee_code || ''})`,
+      message: `${user.name || 'Employee'} missed ${label} window (${windowText}) on ${today}. Please fill manually.`,
+      is_read: false,
+      created_at: new Date().toISOString(),
+    };
+    await setDoc(doc(db, 'notifications', docId), payload, { merge: true });
+    return payload;
   },
 
   bulkMarkAttendance: async (dateParam, entries = []) => {
@@ -818,6 +992,85 @@ export const api = {
       await batch.commit();
     }
     return { updated, skipped, date: targetDate };
+  },
+
+  bulkMarkSpecialStatus: async ({
+    employeeIds = [],
+    startDate,
+    endDate,
+    status = 'holiday',
+    note = '',
+  }) => {
+    const user = await requireCurrentUser();
+    if (user.role !== 'hr') throw new Error('HR access required');
+    const allowed = new Set(['holiday', 'weekoff', 'leave']);
+    if (!allowed.has(status)) throw new Error('Invalid status type');
+    if (!employeeIds.length) throw new Error('Please select at least one employee');
+
+    const start = normalizeDateStr(startDate || formatDateISO());
+    const end = normalizeDateStr(endDate || start);
+    if (end < start) throw new Error('To Date cannot be before From Date');
+
+    const dates = [];
+    const cur = new Date(`${start}T00:00:00`);
+    const last = new Date(`${end}T00:00:00`);
+    let guard = 0;
+    while (cur <= last && guard < 366) {
+      dates.push(formatDateISO(cur));
+      cur.setDate(cur.getDate() + 1);
+      guard += 1;
+    }
+
+    const label =
+      status === 'holiday' ? 'Holiday' : status === 'weekoff' ? 'Week Off' : 'Leave';
+    const ops = [];
+    for (const empId of employeeIds) {
+      for (const date of dates) {
+        ops.push({
+          docId: `${empId}_${date}`,
+          data: {
+            employee_id: String(empId),
+            date,
+            status,
+            entry_time: null,
+            exit_time: null,
+            lunch_out: null,
+            lunch_in: null,
+            tea_out: null,
+            tea_in: null,
+            gate_pass_out: null,
+            gate_pass_in: null,
+            overtime_from: null,
+            overtime_to: null,
+            late_minutes: 0,
+            worked_minutes: null,
+            overtime_minutes: 0,
+            note: String(note || '').trim() || `Marked as ${label} by HR`,
+            marked_by: user.id,
+            marked_by_role: 'hr',
+            updated_at: new Date().toISOString(),
+          },
+        });
+      }
+    }
+
+    const CHUNK = 400;
+    for (let i = 0; i < ops.length; i += CHUNK) {
+      const batch = writeBatch(db);
+      for (const op of ops.slice(i, i + CHUNK)) {
+        batch.set(doc(db, 'attendance', op.docId), op.data, { merge: true });
+      }
+      await batch.commit();
+    }
+
+    return {
+      updated: ops.length,
+      employeeCount: employeeIds.length,
+      dayCount: dates.length,
+      status,
+      startDate: start,
+      endDate: end,
+    };
   },
 
   getNotifications: async () => {
@@ -909,11 +1162,30 @@ export const api = {
     await updateDoc(doc(db, 'leave_requests', id), {
       status,
       reviewed_by: user.id,
+      reviewed_by_name: user.name || '',
       review_note: reviewNote,
       reviewed_at: new Date().toISOString(),
+      hr_notified: true,
     });
     const snap = await getDoc(doc(db, 'leave_requests', id));
-    return { leave: { id, ...snap.data() } };
+    const leave = { id, ...snap.data() };
+
+    // Notify HR when Team Leader (or non-HR) approves/rejects a Leave request
+    if (user.role !== 'hr') {
+      const empSnap = await getDoc(doc(db, 'users', leave.employee_id)).catch(() => null);
+      const emp = empSnap?.exists() ? empSnap.data() : {};
+      await addDoc(collection(db, 'notifications'), {
+        recipient_role: 'hr',
+        employee_id: leave.employee_id,
+        leave_id: id,
+        type: 'leave_decision',
+        title: `Leave ${status.toUpperCase()}: ${emp.name || 'Employee'} (${emp.employee_code || ''})`,
+        message: `Team Leader ${user.name || ''} ${status} ${emp.name || 'Employee'}'s ${leave.leave_type || 'leave'} request (${leave.start_date} to ${leave.end_date}).${reviewNote ? ` Note: ${reviewNote}` : ''}`,
+        is_read: false,
+        created_at: new Date().toISOString(),
+      });
+    }
+    return { leave };
   },
 
   getAttendanceCorrections: async (arg) => {
@@ -1148,9 +1420,32 @@ export const api = {
   updateShift: async (id, payload) => {
     const user = await requireCurrentUser();
     if (user.role !== 'hr') throw new Error('HR access required');
+    const prevSnap = await getDoc(doc(db, 'shifts', id));
+    const prevName = prevSnap.exists() ? prevSnap.data()?.name : null;
     await updateDoc(doc(db, 'shifts', id), payload);
+    // Keep employees assigned to this shift in sync when shift is renamed
+    if (prevName && payload.name && String(payload.name).trim() !== prevName) {
+      const nextName = String(payload.name).trim();
+      const usersSnap = await getDocs(collection(db, 'users'));
+      const batch = writeBatch(db);
+      let updatedCount = 0;
+      usersSnap.forEach((d) => {
+        if (d.data()?.shift_name === prevName) {
+          batch.update(doc(db, 'users', d.id), { shift_name: nextName });
+          updatedCount += 1;
+        }
+      });
+      if (updatedCount > 0) await batch.commit();
+    }
     const snap = await getDoc(doc(db, 'shifts', id));
     return { shift: { id, ...snap.data() } };
+  },
+
+  deleteShift: async (id) => {
+    const user = await requireCurrentUser();
+    if (user.role !== 'hr') throw new Error('HR access required');
+    await deleteDoc(doc(db, 'shifts', id));
+    return { deleted: true, id };
   },
 
   assignEmployeeShift: async (idOrBulk, payload) => {
@@ -1176,40 +1471,71 @@ export const api = {
   },
 
   downloadExportCsv: async (month, department = 'all') => {
-    const { rows } = await api.getExportData(month, department);
-    const headers = [
-      'Date',
-      'Employee Code',
+    const report = await api.getMonthlyHRReport(month, department);
+    const dayCols = (report.dayMeta || report.dayHeaders.map((d) => ({ day: d, weekday: '' }))).map(
+      (meta) => (meta.weekday ? `${meta.day}\n${meta.weekday}` : String(meta.day))
+    );
+
+    const headerRow = [
+      'Sr',
+      'ID',
+      'Cat',
       'Name',
-      'Department',
-      'Status',
-      'Entry Time',
-      'Exit Time',
-      'Late Minutes',
-      'Worked Minutes',
-      'Overtime Minutes',
-      'Note',
+      'Father',
+      'Dept',
+      ...dayCols,
+      'Gate Pass',
+      'Holiday this month',
+      'Working days this month',
+      'Absence this month',
+      'OT this month',
+      '+Add leave',
     ];
-    const csvLines = [
-      headers.join(','),
-      ...rows.map((r) =>
-        [
-          r.date,
-          r.employee_code,
-          `"${String(r.name || '').replace(/"/g, '""')}"`,
-          `"${String(r.department || '').replace(/"/g, '""')}"`,
-          r.status,
-          r.entry_time,
-          r.exit_time,
-          r.late_minutes,
-          r.worked_minutes,
-          r.overtime_minutes,
-          `"${String(r.note || '').replace(/"/g, '""')}"`,
-        ].join(',')
-      ),
+
+    const dataRows = (report.rows || []).map((r, idx) => [
+      r.srNo || idx + 1,
+      r.employee_code || '',
+      r.category || 'S',
+      r.name || '',
+      r.father_name || '',
+      r.department || '',
+      ...(r.days || []),
+      r.gatePassHours ?? 0,
+      r.holidayDays ?? 0,
+      r.workingDays ?? 0,
+      r.absentDays ?? 0,
+      r.otHours ?? 0,
+      r.leaveDays ?? 0,
+    ]);
+
+    const worksheet = XLSX.utils.aoa_to_sheet([headerRow, ...dataRows]);
+    worksheet['!cols'] = [
+      { wch: 5 },  // Sr
+      { wch: 9 },  // ID
+      { wch: 5 },  // Cat
+      { wch: 24 }, // Name
+      { wch: 22 }, // Father
+      { wch: 15 }, // Dept
+      ...dayCols.map(() => ({ wch: 4.5 })),
+      { wch: 10 }, // Gate Pass
+      { wch: 16 }, // Holiday this month
+      { wch: 21 }, // Working days this month
+      { wch: 17 }, // Absence this month
+      { wch: 13 }, // OT this month
+      { wch: 11 }, // +Add leave
     ];
-    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-    const filename = `attendance-${month}${department !== 'all' ? `-${department}` : ''}.csv`;
-    await shareOrDownloadFile(blob, filename, 'HRAMS Attendance Export');
+    worksheet['!rows'] = [
+      { hpt: 28 },
+      ...dataRows.map(() => ({ hpt: 20 })),
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, `Attendance ${report.month}`);
+    const wbOut = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+    const blob = new Blob([wbOut], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    const filename = `attendance-${report.month}${department !== 'all' ? `-${department}` : ''}.xlsx`;
+    await shareOrDownloadFile(blob, filename, 'HRAMS Attendance Sheet');
   },
 };

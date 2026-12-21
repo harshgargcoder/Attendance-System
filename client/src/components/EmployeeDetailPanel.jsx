@@ -16,6 +16,7 @@ import {
   FileText,
   History,
   Printer,
+  Wallet,
 } from 'lucide-react';
 import { api } from '../api';
 import AttendanceCalendar from './AttendanceCalendar';
@@ -76,22 +77,156 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
   const [savingAdj, setSavingAdj] = useState(false);
   const [adjMessage, setAdjMessage] = useState('');
   const [editingProfile, setEditingProfile] = useState(false);
+
+  // Per-employee Payroll tab state
+  const [payrollRow, setPayrollRow] = useState(null);
+  const [payrollDaysInMonth, setPayrollDaysInMonth] = useState(30);
+  const [payrollLoading, setPayrollLoading] = useState(false);
+  const [payrollSaving, setPayrollSaving] = useState(false);
+  const [payrollMsg, setPayrollMsg] = useState('');
+  const [payrollErr, setPayrollErr] = useState('');
+  const [payForm, setPayForm] = useState({
+    baseSalary: '',
+    bonusDays: '',
+    bonusAmount: '',
+    otHours: '',
+    otPay: '',
+    extraDeduction: '',
+    extraAllowance: '',
+    note: '',
+  });
+
+  const loadEmployeePayroll = async (empId, ym) => {
+    if (!empId) return;
+    setPayrollLoading(true);
+    setPayrollErr('');
+    try {
+      const rep = await api.getMonthlyHRReport(ym);
+      setPayrollDaysInMonth(rep?.daysInMonth || 30);
+      const row = (rep?.rows || []).find((r) => r.id === empId) || null;
+      setPayrollRow(row);
+      if (row) {
+        const ov = row.overrideData || {};
+        setPayForm({
+          baseSalary: ov.baseSalary ?? row.salary ?? '',
+          bonusDays: ov.bonusDays ?? row.attendanceExtraDays ?? '',
+          bonusAmount: ov.bonusAmount ?? '',
+          otHours: ov.otHours ?? row.otHours ?? '',
+          otPay: ov.otPay ?? '',
+          extraDeduction: ov.extraDeduction ?? '',
+          extraAllowance: ov.extraAllowance ?? '',
+          note: ov.note ?? '',
+        });
+      }
+    } catch (err) {
+      setPayrollErr(err.message || 'Failed to load payroll');
+    } finally {
+      setPayrollLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (subTab === 'payroll' && data?.employee?.id) {
+      loadEmployeePayroll(data.employee.id, month);
+    }
+  }, [subTab, month, data?.employee?.id]);
+
+  const handleSaveEmployeePayroll = async (e) => {
+    e.preventDefault();
+    if (!data?.employee?.id) return;
+    setPayrollSaving(true);
+    setPayrollMsg('');
+    setPayrollErr('');
+    try {
+      await api.savePayrollOverride(month, data.employee.id, {
+        baseSalary: payForm.baseSalary === '' ? null : Number(payForm.baseSalary),
+        bonusDays: payForm.bonusDays === '' ? null : Number(payForm.bonusDays),
+        bonusAmount: payForm.bonusAmount === '' ? null : Number(payForm.bonusAmount),
+        otHours: payForm.otHours === '' ? null : Number(payForm.otHours),
+        otPay: payForm.otPay === '' ? null : Number(payForm.otPay),
+        extraDeduction: payForm.extraDeduction === '' ? 0 : Number(payForm.extraDeduction),
+        extraAllowance: payForm.extraAllowance === '' ? 0 : Number(payForm.extraAllowance),
+        note: String(payForm.note || '').trim(),
+      });
+      setPayrollMsg(`Payroll saved for ${data.employee.name} (${month}).`);
+      await loadEmployeePayroll(data.employee.id, month);
+    } catch (err) {
+      setPayrollErr(err.message || 'Failed to save payroll');
+    } finally {
+      setPayrollSaving(false);
+    }
+  };
+
+  const handleResetEmployeePayroll = async () => {
+    if (!data?.employee?.id) return;
+    setPayrollSaving(true);
+    setPayrollMsg('');
+    setPayrollErr('');
+    try {
+      await api.savePayrollOverride(month, data.employee.id, null);
+      setPayrollMsg(`Payroll reset to auto-calculation (${month}).`);
+      await loadEmployeePayroll(data.employee.id, month);
+    } catch (err) {
+      setPayrollErr(err.message || 'Failed to reset payroll');
+    } finally {
+      setPayrollSaving(false);
+    }
+  };
+
+  const fmtINR = (v) =>
+    `₹${Number(v || 0).toLocaleString('en-IN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState('');
   const [profileForm, setProfileForm] = useState({
+    category: 'S',
+    factory: 'YYU',
     name: '',
+    father_name: '',
     employee_code: '',
-    phone: '',
     date_of_birth: '',
     department: '',
-    designation: '',
-    shift_name: 'General (09:00 - 17:30)',
     joining_date: '',
-    employment_status: 'active',
-    category: 'S',
-    salary: '',
+    shift_name: 'General (09:00 - 17:30)',
+    working_experience: '',
+    skill_level: '',
+    designation: '',
+    qualification: '',
     address: '',
+    phone: '',
+    bank_details: '',
+    salary: '',
+    nationality: 'Indian',
+    gender: '',
+    marital_status: '',
+    employment_status: 'active',
+    document_1: '',
+    document_1_name: '',
+    document_2: '',
+    document_2_name: '',
+    photo_url: '',
+    photo_name: '',
   });
+
+  const handleFilePick = (file, urlKey, nameKey, maxKb = 700) => {
+    if (!file) return;
+    if (file.size > maxKb * 1024) {
+      setError(`File is larger than ${maxKb} KB. Please use the Document Link option (Google Drive / URL) for large files.`);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setProfileForm((prev) => ({
+        ...prev,
+        [urlKey]: String(reader.result || ''),
+        [nameKey]: file.name,
+      }));
+      setError('');
+    };
+    reader.readAsDataURL(file);
+  };
 
   const loadDetails = () => {
     setLoading(true);
@@ -108,19 +243,35 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
           setMarkShift(res.employee.shift_name);
         }
         if (res?.employee) {
+          const e = res.employee;
           setProfileForm({
-            name: res.employee.name || '',
-            employee_code: res.employee.employee_code || '',
-            phone: res.employee.phone || '',
-            date_of_birth: res.employee.date_of_birth || '',
-            department: res.employee.department || 'Engineering',
-            designation: res.employee.designation || '',
-            shift_name: res.employee.shift_name || 'General (09:00 - 17:30)',
-            joining_date: res.employee.joining_date || '',
-            employment_status: res.employee.employment_status || 'active',
-            category: res.employee.category || 'S',
-            salary: res.employee.salary != null ? String(res.employee.salary) : '',
-            address: res.employee.address || '',
+            category: e.category || 'S',
+            factory: e.factory || 'YYU',
+            name: e.name || '',
+            father_name: e.father_name || '',
+            employee_code: e.employee_code || '',
+            date_of_birth: e.date_of_birth || '',
+            department: e.department || 'Engineering',
+            joining_date: e.joining_date || '',
+            shift_name: e.shift_name || 'General (09:00 - 17:30)',
+            working_experience: e.working_experience || '',
+            skill_level: e.skill_level || '',
+            designation: e.designation || '',
+            qualification: e.qualification || '',
+            address: e.address || '',
+            phone: e.phone || '',
+            bank_details: e.bank_details || '',
+            salary: e.salary != null ? String(e.salary) : '',
+            nationality: e.nationality || 'Indian',
+            gender: e.gender || '',
+            marital_status: e.marital_status || '',
+            employment_status: e.employment_status || 'active',
+            document_1: e.document_1 || '',
+            document_1_name: e.document_1_name || '',
+            document_2: e.document_2 || '',
+            document_2_name: e.document_2_name || '',
+            photo_url: e.photo_url || '',
+            photo_name: e.photo_name || '',
           });
         }
       })
@@ -258,11 +409,19 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
           </div>
           <button
             type="button"
-            onClick={() => setSubTab('profile')}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 shadow-sm"
+            onClick={() => {
+              setSubTab('profile');
+              setEditingProfile((v) => (subTab === 'profile' ? !v : true));
+              setProfileMsg('');
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-semibold shadow-sm transition ${
+              subTab === 'profile' && editingProfile
+                ? 'bg-amber-50 border-amber-300 text-amber-800 hover:bg-amber-100'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
           >
             <Pencil className="w-3.5 h-3.5" />
-            Edit / Adjust
+            {subTab === 'profile' && editingProfile ? 'Cancel Edit' : 'Edit / Adjust'}
           </button>
           <button
             type="button"
@@ -299,8 +458,14 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
               <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h2 className="text-lg font-bold text-slate-900 truncate">{data.employee.name}</h2>
-                  <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-bold">
-                    {data.employee.employee_code || 'N/A'}
+                  <span
+                    className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${
+                      String(data.employee.category || 'S').toUpperCase() === 'W'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-indigo-100 text-indigo-700'
+                    }`}
+                  >
+                    {data.employee.employee_code || 'N/A'} ({String(data.employee.category || 'S').toUpperCase() === 'W' ? 'W' : 'S'})
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
@@ -367,12 +532,15 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                 const mRecs = (data.attendanceRecords || []).filter(
                   (r) => String(r.date || '').slice(0, 7) === month
                 );
+                const workingRecs = mRecs.filter(
+                  (r) => r.status !== 'weekoff' && r.status !== 'holiday'
+                );
                 const mPresent = mRecs.filter((r) => r.status === 'present').length;
                 const mHalf = mRecs.filter((r) => r.status === 'half_day').length;
                 const mAbsent = mRecs.filter((r) => r.status === 'absent').length;
                 const mRate =
-                  mRecs.length > 0
-                    ? Math.round(((mPresent + mHalf * 0.5) / mRecs.length) * 100)
+                  workingRecs.length > 0
+                    ? Math.round(((mPresent + mHalf * 0.5) / workingRecs.length) * 100)
                     : 0;
 
                 const showRate = rateScope === 'monthly' ? mRate : data.summary.attendanceRate;
@@ -417,6 +585,7 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
               { id: 'attendance', label: 'Attendance', icon: CalendarCheck },
               { id: 'leaves', label: `Leave History (${data.leaveRequests.length})`, icon: CalendarDays },
               { id: 'gatepasses', label: `Gate Passes (${gatePassRecords.length})`, icon: DoorOpen },
+              { id: 'payroll', label: 'Payroll', icon: Wallet },
               { id: 'documents', label: 'Documents', icon: FileText },
               { id: 'history', label: `Notes / History (${data.adjustments.length})`, icon: History },
             ].map((t) => {
@@ -444,22 +613,9 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
           {subTab === 'profile' && (
             <div className="space-y-5">
               <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm">
-                <div className="flex items-center justify-between gap-2 mb-4">
-                  <div className="flex items-center gap-2">
-                    <Briefcase className="w-4 h-4 text-indigo-600" />
-                    <h3 className="text-sm font-bold text-slate-900">Personal &amp; Employment Details</h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditingProfile((v) => !v);
-                      setProfileMsg('');
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 text-xs font-semibold transition"
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                    {editingProfile ? 'Cancel' : 'Edit Details'}
-                  </button>
+                <div className="flex items-center gap-2 mb-4">
+                  <Briefcase className="w-4 h-4 text-indigo-600" />
+                  <h3 className="text-sm font-bold text-slate-900">Personal &amp; Employment Details</h3>
                 </div>
 
                 {profileMsg && (
@@ -471,7 +627,31 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                 {editingProfile ? (
                   <form onSubmit={handleSaveProfileDetails} className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                     <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Full Name *</label>
+                      <label className="block font-semibold text-slate-600 mb-1">Factory</label>
+                      <select
+                        value={profileForm.factory || 'YYU'}
+                        onChange={(e) => setProfileForm({ ...profileForm, factory: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold"
+                      >
+                        <option value="YYU">YYU</option>
+                        <option value="FNF">FNF</option>
+                        <option value="YFT">YFT</option>
+                        <option value="YYF">YYF</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Category</label>
+                      <select
+                        value={profileForm.category}
+                        onChange={(e) => setProfileForm({ ...profileForm, category: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="S">Staff (S)</option>
+                        <option value="W">Worker (W)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Employee Name *</label>
                       <input
                         type="text"
                         required
@@ -481,20 +661,20 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                       />
                     </div>
                     <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Father Name</label>
+                      <input
+                        type="text"
+                        value={profileForm.father_name}
+                        onChange={(e) => setProfileForm({ ...profileForm, father_name: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
                       <label className="block font-semibold text-slate-600 mb-1">Employee Code</label>
                       <input
                         type="text"
                         value={profileForm.employee_code}
                         onChange={(e) => setProfileForm({ ...profileForm, employee_code: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Phone</label>
-                      <input
-                        type="text"
-                        value={profileForm.phone}
-                        onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
@@ -517,11 +697,11 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                       />
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Designation</label>
+                      <label className="block font-semibold text-slate-600 mb-1">Joining Date</label>
                       <input
-                        type="text"
-                        value={profileForm.designation}
-                        onChange={(e) => setProfileForm({ ...profileForm, designation: e.target.value })}
+                        type="date"
+                        value={profileForm.joining_date}
+                        onChange={(e) => setProfileForm({ ...profileForm, joining_date: e.target.value })}
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
                     </div>
@@ -532,19 +712,123 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                         onChange={(e) => setProfileForm({ ...profileForm, shift_name: e.target.value })}
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       >
-                        <option value="General (09:00 - 17:30)">General (09:00 - 17:30)</option>
-                        <option value="Morning (08:00 - 16:30)">Morning (08:00 - 16:30)</option>
-                        <option value="Evening (14:00 - 22:30)">Evening (14:00 - 22:30)</option>
+                        <option value="Staff (09:00 - 17:30)">Staff (09:00 - 17:30)</option>
+                        <option value="Worker (08:00 - 18:00)">Worker (08:00 - 18:00)</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Joining Date</label>
+                      <label className="block font-semibold text-slate-600 mb-1">Working Exp.</label>
                       <input
-                        type="date"
-                        value={profileForm.joining_date}
-                        onChange={(e) => setProfileForm({ ...profileForm, joining_date: e.target.value })}
+                        type="text"
+                        placeholder="e.g. 2 years"
+                        value={profileForm.working_experience}
+                        onChange={(e) => setProfileForm({ ...profileForm, working_experience: e.target.value })}
                         className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Skill Level During Join</label>
+                      <select
+                        value={profileForm.skill_level}
+                        onChange={(e) => setProfileForm({ ...profileForm, skill_level: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="">Select Skill Level</option>
+                        <option value="Unskilled">Unskilled</option>
+                        <option value="Semi-Skilled">Semi-Skilled</option>
+                        <option value="Skilled">Skilled</option>
+                        <option value="Highly Skilled">Highly Skilled</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Designation</label>
+                      <input
+                        type="text"
+                        value={profileForm.designation}
+                        onChange={(e) => setProfileForm({ ...profileForm, designation: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Qualification</label>
+                      <input
+                        type="text"
+                        value={profileForm.qualification}
+                        onChange={(e) => setProfileForm({ ...profileForm, qualification: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Address</label>
+                      <input
+                        type="text"
+                        value={profileForm.address}
+                        onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Contact Number</label>
+                      <input
+                        type="text"
+                        value={profileForm.phone}
+                        onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Bank Details</label>
+                      <input
+                        type="text"
+                        placeholder="A/C No. / IFSC / Bank"
+                        value={profileForm.bank_details}
+                        onChange={(e) => setProfileForm({ ...profileForm, bank_details: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Salary (₹)</label>
+                      <input
+                        type="number"
+                        value={profileForm.salary}
+                        onChange={(e) => setProfileForm({ ...profileForm, salary: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Nationality</label>
+                      <input
+                        type="text"
+                        value={profileForm.nationality}
+                        onChange={(e) => setProfileForm({ ...profileForm, nationality: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Gender</label>
+                      <select
+                        value={profileForm.gender}
+                        onChange={(e) => setProfileForm({ ...profileForm, gender: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="">Select Gender</option>
+                        <option value="Male">Male</option>
+                        <option value="Female">Female</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block font-semibold text-slate-600 mb-1">Marital Status</label>
+                      <select
+                        value={profileForm.marital_status}
+                        onChange={(e) => setProfileForm({ ...profileForm, marital_status: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="">Select Status</option>
+                        <option value="Single">Single</option>
+                        <option value="Married">Married</option>
+                        <option value="Other">Other</option>
+                      </select>
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-600 mb-1">Status</label>
@@ -558,35 +842,80 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                         <option value="resigned">Resigned</option>
                       </select>
                     </div>
-                    <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Salary</label>
-                      <input
-                        type="number"
-                        value={profileForm.salary}
-                        onChange={(e) => setProfileForm({ ...profileForm, salary: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Category</label>
-                      <select
-                        value={profileForm.category}
-                        onChange={(e) => setProfileForm({ ...profileForm, category: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+
+                    {/* Documents & Photo: Both Upload File AND Paste Link */}
+                    {[
+                      { label: 'Document 1 - Address Proof', urlKey: 'document_1', nameKey: 'document_1_name', accept: '.pdf,.jpg,.jpeg,.png,.doc,.docx' },
+                      { label: 'Document 2 - Bank Pass Book', urlKey: 'document_2', nameKey: 'document_2_name', accept: '.pdf,.jpg,.jpeg,.png,.doc,.docx' },
+                      { label: 'Photo', urlKey: 'photo_url', nameKey: 'photo_name', accept: 'image/*' },
+                    ].map((docField) => (
+                      <div
+                        key={docField.urlKey}
+                        className="sm:col-span-3 p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2"
                       >
-                        <option value="S">Staff (S)</option>
-                        <option value="W">Worker (W)</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Address</label>
-                      <input
-                        type="text"
-                        value={profileForm.address}
-                        onChange={(e) => setProfileForm({ ...profileForm, address: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                      />
-                    </div>
+                        <div className="flex items-center justify-between">
+                          <label className="font-semibold text-slate-700">{docField.label} (Upload File or Paste Link)</label>
+                          {profileForm[docField.urlKey] && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setProfileForm((prev) => ({
+                                  ...prev,
+                                  [docField.urlKey]: '',
+                                  [docField.nameKey]: '',
+                                }))
+                              }
+                              className="text-[11px] font-semibold text-rose-600 hover:underline"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          <input
+                            type="file"
+                            accept={docField.accept}
+                            onChange={(e) =>
+                              handleFilePick(e.target.files?.[0], docField.urlKey, docField.nameKey)
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white text-[11px]"
+                          />
+                          <input
+                            type="url"
+                            placeholder={`Or paste ${docField.label} link (Google Drive / URL)`}
+                            value={
+                              String(profileForm[docField.urlKey] || '').startsWith('data:')
+                                ? ''
+                                : profileForm[docField.urlKey] || ''
+                            }
+                            onChange={(e) =>
+                              setProfileForm((prev) => ({
+                                ...prev,
+                                [docField.urlKey]: e.target.value,
+                                [docField.nameKey]: e.target.value ? `${docField.label} Link` : '',
+                              }))
+                            }
+                            className="w-full px-3 py-1.5 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+                        {profileForm[docField.urlKey] && (
+                          <div className="text-[11px] text-emerald-700 font-semibold flex items-center gap-2">
+                            <span>
+                              Attached: {profileForm[docField.nameKey] || docField.label}
+                            </span>
+                            <a
+                              href={profileForm[docField.urlKey]}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-indigo-600 underline"
+                            >
+                              Open / Preview
+                            </a>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+
                     <div className="sm:col-span-3 flex justify-end gap-2 pt-1">
                       <button
                         type="button"
@@ -605,46 +934,140 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                     </div>
                   </form>
                 ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-                  <div>
-                    <p className="text-slate-400">Full Name</p>
-                    <p className="font-bold text-slate-900 mt-0.5">{data.employee.name}</p>
+                <div className="space-y-4">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+                    <div>
+                      <p className="text-slate-400">Factory</p>
+                      <p className="font-bold text-indigo-700 mt-0.5">{data.employee.factory || 'YYU'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Category</p>
+                      <p className="font-bold text-slate-900 mt-0.5">
+                        {String(data.employee.category || 'S').toUpperCase() === 'W' ? 'Worker (W)' : 'Staff (S)'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Employee Name</p>
+                      <p className="font-bold text-slate-900 mt-0.5">{data.employee.name}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Father Name</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.father_name || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Employee Code</p>
+                      <p className="font-bold text-slate-900 mt-0.5">{data.employee.employee_code}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Date of Birth</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.date_of_birth || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Department</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.department}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Joining Date</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.joining_date || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Assigned Shift</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">
+                        {data.employee.shift_name || 'General (09:00 - 17:30)'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Working Exp.</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.working_experience || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Skill Level During Join</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.skill_level || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Designation</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.designation || 'Employee'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Qualification</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.qualification || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Address</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.address || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Contact Number</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.phone || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Bank Details</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.bank_details || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Salary</p>
+                      <p className="font-bold text-slate-900 mt-0.5">
+                        ₹{Number(data.employee.salary || 0).toLocaleString('en-IN')}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Nationality</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.nationality || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Gender</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.gender || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Marital Status</p>
+                      <p className="font-semibold text-slate-800 mt-0.5">{data.employee.marital_status || '—'}</p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Status</p>
+                      <p className="font-bold uppercase text-slate-900 mt-0.5">
+                        {data.employee.employment_status || 'active'}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-slate-400">Monthly Late Usage</p>
+                      <p className="font-bold text-amber-700 mt-0.5">
+                        {data.summary?.monthlyLateUsed ?? 0} / {data.summary?.monthlyLateLimit ?? 30}m
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-slate-400">Employee Code</p>
-                    <p className="font-bold text-slate-900 mt-0.5">{data.employee.employee_code}</p>
-                  </div>
-                  <div>
-                    <p className="text-slate-400">Phone</p>
-                    <p className="font-semibold text-slate-800 mt-0.5">{data.employee.phone || '—'}</p>
-                  </div>
-                  <div>
-                    <p className="text-slate-400">Date of Birth</p>
-                    <p className="font-semibold text-slate-800 mt-0.5">
-                      {data.employee.date_of_birth || '—'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-slate-400">Department</p>
-                    <p className="font-semibold text-slate-800 mt-0.5">{data.employee.department}</p>
-                  </div>
-                  <div>
-                    <p className="text-slate-400">Designation</p>
-                    <p className="font-semibold text-slate-800 mt-0.5">
-                      {data.employee.designation || 'Employee'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-slate-400">Assigned Shift</p>
-                    <p className="font-semibold text-slate-800 mt-0.5">
-                      {data.employee.shift_name || 'General (09:00 - 17:30)'}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-slate-400">Monthly Late Usage</p>
-                    <p className="font-bold text-amber-700 mt-0.5">
-                      {data.summary?.monthlyLateUsed ?? 0} / {data.summary?.monthlyLateLimit ?? 30}m
-                    </p>
+
+                  {/* Documents & Photo Preview */}
+                  <div className="pt-3 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    {[
+                      { label: 'Document 1 - Address Proof', url: data.employee.document_1, name: data.employee.document_1_name },
+                      { label: 'Document 2 - Bank Pass Book', url: data.employee.document_2, name: data.employee.document_2_name },
+                      { label: 'Photo', url: data.employee.photo_url, name: data.employee.photo_name, isImg: true },
+                    ].map((item) => (
+                      <div key={item.label} className="p-3 rounded-xl bg-slate-50 border border-slate-200/70">
+                        <p className="text-slate-400 font-semibold mb-1">{item.label}</p>
+                        {item.url ? (
+                          <div className="flex items-center gap-2">
+                            {item.isImg && (
+                              <img
+                                src={item.url}
+                                alt="Employee"
+                                className="w-10 h-10 rounded-lg object-cover border border-slate-200"
+                              />
+                            )}
+                            <a
+                              href={item.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-indigo-600 font-semibold hover:underline truncate"
+                            >
+                              {item.name || `View ${item.label}`}
+                            </a>
+                          </div>
+                        ) : (
+                          <p className="text-slate-400">— Not uploaded</p>
+                        )}
+                      </div>
+                    ))}
                   </div>
                 </div>
                 )}
@@ -771,6 +1194,9 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                       <option value="present">Present</option>
                       <option value="half_day">Half Day</option>
                       <option value="absent">Absent</option>
+                      <option value="holiday">Holiday</option>
+                      <option value="weekoff">Week Off</option>
+                      <option value="leave">Leave</option>
                     </select>
                   </div>
                   <div>
@@ -1087,6 +1513,221 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
                   Print / Open With
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* TAB: PAYROLL */}
+          {subTab === 'payroll' && (
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <Wallet className="w-4 h-4 text-indigo-600" />
+                    Payroll — {data.employee.name} ({month})
+                    {payrollRow?.hasOverride && (
+                      <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold">
+                        EDITED
+                      </span>
+                    )}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Exact calculation (no rounding) · {payrollDaysInMonth} days in month · Shift:{' '}
+                    {String(data.employee.category || 'S').toUpperCase() === 'W'
+                      ? 'Worker (10h, OT >6PM full hrs)'
+                      : 'Staff (8.5h, No OT)'}
+                  </p>
+                </div>
+              </div>
+
+              {payrollMsg && (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-medium text-emerald-800">
+                  {payrollMsg}
+                </div>
+              )}
+              {payrollErr && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700">
+                  {payrollErr}
+                </div>
+              )}
+
+              {payrollLoading ? (
+                <div className="py-8 text-center text-xs text-slate-400">Loading payroll...</div>
+              ) : !payrollRow ? (
+                <div className="py-8 text-center text-xs text-slate-400">No payroll record found.</div>
+              ) : (
+                <>
+                  {/* Summary Cards */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                      <p className="text-[10px] text-slate-500 font-semibold">Base Salary</p>
+                      <p className="font-bold text-slate-900 mt-0.5">{fmtINR(payrollRow.salary)}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80">
+                      <p className="text-[10px] text-slate-500 font-semibold">Per Day / Hour</p>
+                      <p className="font-bold text-slate-900 mt-0.5">{fmtINR(payrollRow.perDay)}</p>
+                      <p className="text-[10px] text-slate-400">{fmtINR(payrollRow.perHour)}/h</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200/70">
+                      <p className="text-[10px] text-rose-700 font-semibold">Total Deductions</p>
+                      <p className="font-bold text-rose-700 mt-0.5">-{fmtINR(payrollRow.totalDeduction)}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-sky-50/70 border border-sky-200/70">
+                      <p className="text-[10px] text-sky-700 font-semibold">OT Pay (Workers)</p>
+                      <p className="font-bold text-sky-700 mt-0.5">
+                        {fmtINR(payrollRow.otPayThisMonth)} ({payrollRow.otHours}h)
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/70">
+                      <p className="text-[10px] text-emerald-700 font-semibold">Bonus (+1d)</p>
+                      <p className="font-bold text-emerald-700 mt-0.5">
+                        {fmtINR(payrollRow.attendanceExtra)}
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
+                      <p className="text-[10px] text-indigo-700 font-semibold">Net Total Salary</p>
+                      <p className="font-bold text-indigo-700 mt-0.5 text-sm">
+                        {fmtINR(payrollRow.totalSalary)}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Breakdown */}
+                  <div className="flex flex-wrap gap-2 text-[11px] font-semibold">
+                    <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                      Paid Days: {payrollRow.paidDays}/{payrollDaysInMonth}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700">
+                      Abs/Leave ({payrollRow.absentDays + payrollRow.leaveDays}d): -{fmtINR(payrollRow.absentLeaveDeduction)}
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800">
+                      HD ({payrollRow.halfDayCount}d · {payrollRow.halfDayShortHours}h): -{fmtINR(payrollRow.halfDayDeduction)}
+                    </span>
+                    {payrollRow.gatePassDeduction > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700">
+                        GP Excess ({Math.floor((payrollRow.gpExcessMinutes || 0) / 60)}h {(payrollRow.gpExcessMinutes || 0) % 60}m): -{fmtINR(payrollRow.gatePassDeduction)}
+                      </span>
+                    )}
+                    {payrollRow.lateDeduction > 0 && (
+                      <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700">
+                        Late (-{payrollRow.lateDeductionDays}d): -{fmtINR(payrollRow.lateDeduction)}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Modify Payroll Form */}
+                  <form
+                    onSubmit={handleSaveEmployeePayroll}
+                    className="pt-4 border-t border-slate-100 space-y-3 text-xs"
+                  >
+                    <h4 className="text-xs font-bold text-slate-800">Modify Payroll ({month})</h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block font-semibold text-slate-600 mb-1">Base Salary (₹)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={payForm.baseSalary}
+                          onChange={(e) => setPayForm((p) => ({ ...p, baseSalary: e.target.value }))}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-600 mb-1">Bonus Days (+1d)</label>
+                        <input
+                          type="number"
+                          step="0.5"
+                          value={payForm.bonusDays}
+                          onChange={(e) => setPayForm((p) => ({ ...p, bonusDays: e.target.value }))}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-600 mb-1">Bonus Amount (₹)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder="Auto: days × perDay"
+                          value={payForm.bonusAmount}
+                          onChange={(e) => setPayForm((p) => ({ ...p, bonusAmount: e.target.value }))}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-600 mb-1">OT Hours (Workers)</label>
+                        <input
+                          type="number"
+                          step="1"
+                          value={payForm.otHours}
+                          onChange={(e) => setPayForm((p) => ({ ...p, otHours: e.target.value }))}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-600 mb-1">OT Pay Override (₹)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder="Auto: hrs × perHour"
+                          value={payForm.otPay}
+                          onChange={(e) => setPayForm((p) => ({ ...p, otPay: e.target.value }))}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-600 mb-1">Extra Deduction (₹)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder="0.00"
+                          value={payForm.extraDeduction}
+                          onChange={(e) => setPayForm((p) => ({ ...p, extraDeduction: e.target.value }))}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-600 mb-1">Extra Allowance (₹)</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder="0.00"
+                          value={payForm.extraAllowance}
+                          onChange={(e) => setPayForm((p) => ({ ...p, extraAllowance: e.target.value }))}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-semibold text-slate-600 mb-1">Note / Reason</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Advance cut, bonus..."
+                          value={payForm.note}
+                          onChange={(e) => setPayForm((p) => ({ ...p, note: e.target.value }))}
+                          className="w-full px-3 py-2 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-end gap-2 pt-2">
+                      {payrollRow.hasOverride && (
+                        <button
+                          type="button"
+                          disabled={payrollSaving}
+                          onClick={handleResetEmployeePayroll}
+                          className="px-3.5 py-2 rounded-xl border border-rose-200 text-rose-700 hover:bg-rose-50 font-semibold transition"
+                        >
+                          Reset to Auto
+                        </button>
+                      )}
+                      <button
+                        type="submit"
+                        disabled={payrollSaving}
+                        className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold shadow-sm transition disabled:opacity-50"
+                      >
+                        {payrollSaving ? 'Saving...' : 'Save Payroll'}
+                      </button>
+                    </div>
+                  </form>
+                </>
+              )}
             </div>
           )}
 

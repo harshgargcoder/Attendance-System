@@ -8,6 +8,7 @@ import {
   Plus,
   Settings,
   Pencil,
+  Trash2,
   Users,
   RefreshCw,
   CalendarCog,
@@ -141,6 +142,20 @@ export default function ShiftManagementView() {
     }
   };
 
+  const handleToggleDefaultShift = async (s) => {
+    try {
+      await api.updateShift(s.id, { is_default: !s.is_default });
+      setMessage(
+        !s.is_default
+          ? `Marked "${s.name}" as Default shift.`
+          : `Removed Default from "${s.name}".`
+      );
+      await loadData();
+    } catch (err) {
+      setError(err.message || 'Failed to update default shift');
+    }
+  };
+
   const handleToggleShiftStatus = async (s) => {
     try {
       const next = s.status === 'active' ? 'inactive' : 'active';
@@ -148,6 +163,28 @@ export default function ShiftManagementView() {
       await loadData();
     } catch (err) {
       setError(err.message);
+    }
+  };
+
+  const handleDeleteShift = async (s) => {
+    const count = Number(s.assigned_count || 0);
+    const warn =
+      count > 0
+        ? `Delete "${s.name}"?\n\nWarning: ${count} employee(s) are currently assigned to this shift.`
+        : `Delete shift "${s.name}"?`;
+    if (!window.confirm(warn)) return;
+    setMessage('');
+    setError('');
+    try {
+      await api.deleteShift(s.id);
+      if (editingShiftId === s.id) {
+        setEditingShiftId(null);
+        setShowForm(false);
+      }
+      setMessage(`Deleted shift "${s.name}".`);
+      await loadData();
+    } catch (err) {
+      setError(err.message || 'Failed to delete shift');
     }
   };
 
@@ -195,7 +232,8 @@ export default function ShiftManagementView() {
     );
   }
 
-  const totalAssigned = employees.length;
+  const totalAssigned =
+    shifts.reduce((sum, s) => sum + Number(s.assigned_count || 0), 0) || employees.length;
   const defaultShift = shifts.find((s) => s.is_default) || shifts[0];
   const coveredCount = employees.filter((e) =>
     shifts.some((s) => s.name === e.shift_name && s.status === 'active')
@@ -435,9 +473,19 @@ export default function ShiftManagementView() {
       {activeTab === 'config' && (
         <div className="space-y-5">
           <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-indigo-600" />
-              <h3 className="text-sm font-bold text-slate-900">Configured Shifts</h3>
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-indigo-600" />
+                <h3 className="text-sm font-bold text-slate-900">Configured Shifts</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => openCreateForm()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Add Shift
+              </button>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
@@ -458,12 +506,21 @@ export default function ShiftManagementView() {
                   {shifts.map((s) => (
                     <tr key={s.id} className="hover:bg-slate-50/60">
                       <td className="py-3.5 px-4 font-bold text-slate-900 whitespace-nowrap">
-                        {s.name}
-                        {s.is_default && (
-                          <span className="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 font-semibold">
-                            Default
-                          </span>
-                        )}
+                        <div className="flex items-center gap-2">
+                          <span>{s.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleDefaultShift(s)}
+                            title={s.is_default ? 'Click to unset Default' : 'Click to mark as Default'}
+                            className={`text-[10px] px-2 py-0.5 rounded-full font-semibold transition cursor-pointer ${
+                              s.is_default
+                                ? 'bg-indigo-100 text-indigo-700 hover:bg-indigo-200'
+                                : 'bg-slate-100 text-slate-500 hover:bg-indigo-50 hover:text-indigo-600'
+                            }`}
+                          >
+                            {s.is_default ? '★ Default' : 'Set Default'}
+                          </button>
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 text-slate-700 whitespace-nowrap">
                         {formatTime12(s.start_time)} – {formatTime12(s.end_time)}
@@ -493,15 +550,25 @@ export default function ShiftManagementView() {
                           {s.status === 'active' ? '✓ Active' : 'Inactive'}
                         </button>
                       </td>
-                      <td className="py-3.5 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => openEditForm(s)}
-                          className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100"
-                          title="Edit Shift"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
+                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(s)}
+                            className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 hover:border-indigo-200 transition"
+                            title="Edit Shift"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteShift(s)}
+                            className="p-1.5 rounded-lg border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition"
+                            title="Delete Shift"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

@@ -38,8 +38,9 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
   const [showCorrForm, setShowCorrForm] = useState(false);
   const [corrDate, setCorrDate] = useState(new Date().toISOString().slice(0, 10));
   const [corrType, setCorrType] = useState('Missing Exit Punch');
-  const [corrEntry, setCorrEntry] = useState('09:00');
-  const [corrExit, setCorrExit] = useState('17:30');
+  const isWorker = String(user?.category || 'S').toUpperCase() === 'W';
+  const [corrEntry, setCorrEntry] = useState(isWorker ? '08:00' : '09:00');
+  const [corrExit, setCorrExit] = useState(isWorker ? '18:00' : '17:30');
   const [corrReason, setCorrReason] = useState('');
   const [corrSaved, setCorrSaved] = useState('');
   const [corrSubmitting, setCorrSubmitting] = useState(false);
@@ -482,7 +483,7 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
           <div>
             <h2 className="text-xl font-bold text-slate-900">My Requests</h2>
             <p className="text-xs text-slate-500">
-              Track all your leave applications, gate pass logs, and attendance correction requests.
+              Track all your leave applications, gate pass logs (lunch 12:30–1:00 PM excluded · max 3h/mo free), and attendance correction requests.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">

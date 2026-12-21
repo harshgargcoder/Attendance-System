@@ -432,22 +432,47 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
           </div>
 
           {!(summary.todayMarkedByRole === 'hr' && summary.todayStatus === 'absent') && (() => {
+            const isWorker = String(user?.category || 'S').toUpperCase() === 'W';
             const nowDt = new Date();
-            const past10AM = nowDt.getHours() >= 10;
-            const past630PM = nowDt.getHours() > 18 || (nowDt.getHours() === 18 && nowDt.getMinutes() >= 30);
+            const nowMins = nowDt.getHours() * 60 + nowDt.getMinutes();
+            // 1-hour window from shift start / shift end:
+            // Worker: IN 08:00–09:00 (540), OUT 18:00–19:00 (1140)
+            // Staff:  IN 09:00–10:00 (600), OUT 17:30–18:30 (1110)
+            const inCutoffMins = isWorker ? 9 * 60 : 10 * 60;
+            const outCutoffMins = isWorker ? 19 * 60 : 18 * 60 + 30;
+            const inWindowLabel = isWorker ? '08:00 – 09:00 AM' : '09:00 – 10:00 AM';
+            const outWindowLabel = isWorker ? '06:00 – 07:00 PM' : '05:30 – 06:30 PM';
+            const pastInWindow = nowMins >= inCutoffMins;
+            const pastOutWindow = nowMins >= outCutoffMins;
             const hasPunchedIn = Boolean(summary.todayEntryTime);
             const hasPunchedOut = Boolean(summary.todayExitTime);
+
+            // Auto-notify HR once when 1-hour window expires without punch
+            if (!hasPunchedIn && pastInWindow) {
+              const key = `hrams_missed_in_${user.id}_${new Date().toISOString().slice(0, 10)}`;
+              if (!sessionStorage.getItem(key)) {
+                sessionStorage.setItem(key, '1');
+                api.reportMissedPunch('in').catch(() => {});
+              }
+            }
+            if (hasPunchedIn && !hasPunchedOut && pastOutWindow) {
+              const key = `hrams_missed_out_${user.id}_${new Date().toISOString().slice(0, 10)}`;
+              if (!sessionStorage.getItem(key)) {
+                sessionStorage.setItem(key, '1');
+                api.reportMissedPunch('out').catch(() => {});
+              }
+            }
 
             return (
               <div className="space-y-3 pt-1">
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                   <div>
                     <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
-                      Punch In (09:00 – 10:00 AM)
+                      Punch In ({inWindowLabel})
                     </label>
                     <input
                       type="time"
-                      disabled={hasPunchedIn || past10AM}
+                      disabled={hasPunchedIn || pastInWindow}
                       value={hasPunchedIn ? summary.todayEntryTime : entryTime}
                       onChange={(e) => setEntryTime(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none disabled:bg-white/70 disabled:text-slate-500"
@@ -455,40 +480,44 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
                   </div>
                   <div>
                     <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
-                      Punch Out (05:30 – 06:30 PM)
+                      Punch Out ({outWindowLabel})
                     </label>
                     <input
                       type="time"
-                      disabled={!hasPunchedIn || hasPunchedOut || past630PM}
+                      disabled={!hasPunchedIn || hasPunchedOut || pastOutWindow}
                       value={hasPunchedOut ? summary.todayExitTime : hasPunchedIn ? exitTime : ''}
                       onChange={(e) => setExitTime(e.target.value)}
                       className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none disabled:bg-white/70 disabled:text-slate-400"
                     />
                   </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
-                      Overtime From (optional)
-                    </label>
-                    <input
-                      type="time"
-                      value={overtimeFrom}
-                      onChange={(e) => setOvertimeFrom(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
-                      Overtime To (optional)
-                    </label>
-                    <input
-                      type="time"
-                      value={overtimeTo}
-                      onChange={(e) => setOvertimeTo(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
-                    />
-                  </div>
+                  {isWorker && (
+                    <>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
+                          Overtime From (after 6 PM)
+                        </label>
+                        <input
+                          type="time"
+                          value={overtimeFrom}
+                          onChange={(e) => setOvertimeFrom(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-indigo-100 mb-1">
+                          Overtime To (full hrs)
+                        </label>
+                        <input
+                          type="time"
+                          value={overtimeTo}
+                          onChange={(e) => setOvertimeTo(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-white text-slate-900 text-sm font-semibold focus:outline-none"
+                        />
+                      </div>
+                    </>
+                  )}
                   <div className="flex flex-wrap gap-2">
-                    {!hasPunchedIn && !past10AM && (
+                    {!hasPunchedIn && !pastInWindow && (
                       <button
                         type="button"
                         disabled={marking}
@@ -498,7 +527,7 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
                         {marking ? '...' : 'Punch In'}
                       </button>
                     )}
-                    {!hasPunchedOut && !past630PM && (
+                    {!hasPunchedOut && !pastOutWindow && (
                       <button
                         type="button"
                         disabled={marking || !hasPunchedIn || !exitTime}
@@ -510,14 +539,14 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
                     )}
                   </div>
                 </div>
-                {!hasPunchedIn && past10AM && (
+                {!hasPunchedIn && pastInWindow && (
                   <p className="text-[11px] text-amber-200 font-medium">
-                    Punch In closed at 10:00 AM — contact HR to add Punch In before Punch Out.
+                    Punch In closed ({inWindowLabel}) — HR has been notified to fill it manually.
                   </p>
                 )}
-                {hasPunchedIn && !hasPunchedOut && past630PM && (
+                {hasPunchedIn && !hasPunchedOut && pastOutWindow && (
                   <p className="text-[11px] text-amber-200 font-medium">
-                    Punch Out closed at 06:30 PM — inform HR tomorrow to add your exit time.
+                    Punch Out closed ({outWindowLabel}) — HR has been notified to fill your exit time manually.
                   </p>
                 )}
               {(summary.todayOvertimeMinutes > 0 || summary.monthlyOvertimeMinutes > 0) && (

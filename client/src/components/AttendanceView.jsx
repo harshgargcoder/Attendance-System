@@ -114,6 +114,18 @@ export default function AttendanceView({
 
   // HR quick Add Employee form state
   const [showAddEmp, setShowAddEmp] = useState(false);
+
+  // HR manual Holiday / Week Off / Leave modal state
+  const [showSpecialModal, setShowSpecialModal] = useState(false);
+  const [specialScope, setSpecialScope] = useState('single'); // 'single' | 'multiple' | 'all'
+  const [specialType, setSpecialType] = useState('holiday'); // 'holiday' | 'weekoff' | 'leave'
+  const [specialStartDate, setSpecialStartDate] = useState(todayISO());
+  const [specialEndDate, setSpecialEndDate] = useState(todayISO());
+  const [specialSingleEmpId, setSpecialSingleEmpId] = useState('');
+  const [specialMultiEmpIds, setSpecialMultiEmpIds] = useState([]);
+  const [specialSearch, setSpecialSearch] = useState('');
+  const [specialNote, setSpecialNote] = useState('');
+  const [specialSaving, setSpecialSaving] = useState(false);
   const [newEmp, setNewEmp] = useState({
     name: '',
     employeeCode: '',
@@ -461,9 +473,77 @@ export default function AttendanceView({
     const presentCount = employees.filter((e) => e.today_status === 'present').length;
     const absentCount = employees.filter((e) => e.today_status === 'absent').length;
     const lateCount = employees.filter((e) => e.today_late_minutes > 0).length;
-    const onLeaveCount = employees.filter((e) => e.on_leave_today).length;
+    const openSpecialModal = () => {
+      setSpecialStartDate(selectedDate);
+      setSpecialEndDate(selectedDate);
+      setSpecialNote('');
+      setSpecialSearch('');
+      setSpecialType('holiday');
+      if (selectedIds.length > 1) {
+        setSpecialScope('multiple');
+        setSpecialMultiEmpIds(selectedIds);
+      } else if (selectedIds.length === 1) {
+        setSpecialScope('single');
+        setSpecialSingleEmpId(selectedIds[0]);
+      } else {
+        setSpecialScope('single');
+        setSpecialSingleEmpId(employees[0]?.id || '');
+        setSpecialMultiEmpIds([]);
+      }
+      setShowSpecialModal(true);
+    };
+
+    const handleSpecialSubmit = async (e) => {
+      e.preventDefault();
+      setError('');
+      setMessage('');
+      let targetIds = [];
+      if (specialScope === 'all') {
+        targetIds = employees.map((emp) => emp.id);
+      } else if (specialScope === 'multiple') {
+        targetIds = specialMultiEmpIds;
+      } else if (specialSingleEmpId) {
+        targetIds = [specialSingleEmpId];
+      }
+      if (targetIds.length === 0) {
+        setError('Please select at least one employee');
+        return;
+      }
+      setSpecialSaving(true);
+      try {
+        const res = await api.bulkMarkSpecialStatus({
+          employeeIds: targetIds,
+          startDate: specialStartDate,
+          endDate: specialEndDate,
+          status: specialType,
+          note: specialNote,
+        });
+        const label =
+          specialType === 'holiday'
+            ? 'Holiday'
+            : specialType === 'weekoff'
+            ? 'Week Off'
+            : 'Leave';
+        setMessage(
+          `Marked ${label} for ${res.employeeCount} employee(s) across ${res.dayCount} day(s) (${res.startDate} to ${res.endDate}).`
+        );
+        setShowSpecialModal(false);
+        setSelectedIds([]);
+        await loadData();
+      } catch (err) {
+        setError(err.message);
+      } finally {
+        setSpecialSaving(false);
+      }
+    };
+
+    const onLeaveCount = employees.filter(
+      (e) => e.on_leave_today || e.today_status === 'leave'
+    ).length;
     const halfDayCount = employees.filter((e) => e.today_status === 'half_day').length;
-    const unmarkedCount = employees.filter((e) => !e.today_status && !e.on_leave_today).length;
+    const unmarkedCount = employees.filter(
+      (e) => !e.today_status && !e.on_leave_today
+    ).length;
     const pct = (n) => (totalCount > 0 ? `${((n / totalCount) * 100).toFixed(1)}%` : '0.0%');
 
     const departments = Array.from(new Set(employees.map((e) => e.department).filter(Boolean)));
@@ -570,6 +650,14 @@ export default function AttendanceView({
             </div>
             <button
               type="button"
+              onClick={openSpecialModal}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-semibold shadow-sm transition"
+            >
+              <CalendarCheck className="w-4 h-4 text-amber-600" />
+              Mark Holiday / Off
+            </button>
+            <button
+              type="button"
               onClick={handleExport}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition"
             >
@@ -577,6 +665,32 @@ export default function AttendanceView({
               Export
             </button>
           </div>
+        </div>
+
+        {/* Company Attendance Policy Strip (Rules 5–11) */}
+        <div className="bg-indigo-50/70 border border-indigo-200/80 rounded-2xl px-4 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-indigo-950">
+          <span className="inline-flex items-center gap-1.5 font-bold text-indigo-700 uppercase tracking-wide">
+            <Shield className="w-3.5 h-3.5" />
+            Policy (5–11):
+          </span>
+          <span>
+            <strong>GP:</strong> 2h/day · 3h/mo (&gt;2h = HD)
+          </span>
+          <span>
+            <strong>Duty &lt;4h:</strong> Absent
+          </span>
+          <span>
+            <strong>Late:</strong> &gt;10m counted · &gt;30m/mo → 3rd late = HD
+          </span>
+          <span>
+            <strong>Week Off / Holiday:</strong> Paid
+          </span>
+          <span>
+            <strong>Bonus:</strong> +1d extra pay (0 leave / adj)
+          </span>
+          <span>
+            <strong>Staff:</strong> 09:00–17:30 (No OT) · <strong>Worker:</strong> 08:00–18:00 (OT after 6 PM, full hrs)
+          </span>
         </div>
 
         {/* 6 KPI Summary Cards */}
@@ -1054,7 +1168,37 @@ export default function AttendanceView({
                                   }`}
                                 >
                                   Month Late: {emp.monthly_late_minutes}/30m
+                                  {emp.monthly_late_count > 0 ? ` (${emp.monthly_late_count}×)` : ''}
                                 </span>
+                                {emp.monthly_late_half_days > 0 && (
+                                  <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">
+                                    Rule 11: -{emp.monthly_late_half_days * 0.5}d (HD)
+                                  </span>
+                                )}
+                                {emp.monthly_gate_pass_minutes > 0 && (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full font-semibold ${
+                                      emp.monthly_gate_pass_exceeded
+                                        ? 'bg-rose-100 text-rose-700'
+                                        : 'bg-indigo-50 text-indigo-700'
+                                    }`}
+                                  >
+                                    GP Month: {(emp.monthly_gate_pass_minutes / 60).toFixed(1)}/3h
+                                  </span>
+                                )}
+                                {emp.today_gate_pass_minutes > 120 && (
+                                  <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 font-bold">
+                                    GP &gt;2h → HD
+                                  </span>
+                                )}
+                                {emp.today_worked_minutes != null &&
+                                  emp.today_worked_minutes > 0 &&
+                                  emp.today_worked_minutes < 240 &&
+                                  !emp.today_gate_pass_out && (
+                                    <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 font-bold">
+                                      Duty &lt;4h → Absent
+                                    </span>
+                                  )}
                                 {emp.today_gate_pass_out && (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-semibold">
                                     <DoorOpen className="w-3 h-3" />
@@ -1072,9 +1216,17 @@ export default function AttendanceView({
                             </div>
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap">
-                            {emp.on_leave_today ? (
+                            {emp.on_leave_today || emp.today_status === 'leave' ? (
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-sky-100 text-sky-700">
-                                On Leave
+                                Leave
+                              </span>
+                            ) : emp.today_status === 'holiday' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-100 text-indigo-700">
+                                Holiday
+                              </span>
+                            ) : emp.today_status === 'weekoff' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">
+                                Week Off
                               </span>
                             ) : emp.today_late_minutes > 0 && emp.today_status === 'present' ? (
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">
@@ -1308,6 +1460,251 @@ export default function AttendanceView({
             onPageChange={setHrPage}
           />
         </div>
+
+        {/* Manual Holiday / Week Off / Leave Modal */}
+        {showSpecialModal && (() => {
+          const sq = specialSearch.trim().toLowerCase();
+          const modalEmps = employees.filter(
+            (e) =>
+              !sq ||
+              (e.name || '').toLowerCase().includes(sq) ||
+              (e.employee_code || '').toLowerCase().includes(sq) ||
+              (e.department || '').toLowerCase().includes(sq)
+          );
+          const toggleMulti = (id) => {
+            setSpecialMultiEmpIds((prev) =>
+              prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+            );
+          };
+          return (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4">
+              <div className="w-full max-w-lg bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+                <div className="flex items-center justify-between px-5 py-4 border-b border-slate-100">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900">
+                      Mark Holiday / Week Off / Leave
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Manually update status for single, multiple, or all employees
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSpecialModal(false)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <form onSubmit={handleSpecialSubmit} className="p-5 space-y-4">
+                  {/* Status Type */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Mark As
+                    </label>
+                    <div className="grid grid-cols-3 gap-2">
+                      {[
+                        { id: 'holiday', label: 'Holiday', code: 'H', active: 'bg-indigo-600 text-white border-indigo-600' },
+                        { id: 'weekoff', label: 'Week Off', code: 'W', active: 'bg-amber-500 text-white border-amber-500' },
+                        { id: 'leave', label: 'Leave', code: 'L', active: 'bg-sky-600 text-white border-sky-600' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setSpecialType(opt.id)}
+                          className={`py-2.5 px-3 rounded-xl border text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
+                            specialType === opt.id
+                              ? `${opt.active} shadow-sm`
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                              specialType === opt.id
+                                ? 'bg-white/25 text-white'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            {opt.code}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Date Range */}
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        From Date
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        value={specialStartDate}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setSpecialStartDate(v);
+                          if (v > specialEndDate) setSpecialEndDate(v);
+                        }}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        To Date
+                      </label>
+                      <input
+                        type="date"
+                        required
+                        min={specialStartDate}
+                        value={specialEndDate}
+                        onChange={(e) => setSpecialEndDate(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Employee Scope */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Employees
+                    </label>
+                    <div className="grid grid-cols-3 gap-2 mb-2.5">
+                      {[
+                        { id: 'single', label: 'Single' },
+                        { id: 'multiple', label: `Multiple (${specialMultiEmpIds.length})` },
+                        { id: 'all', label: `All (${employees.length})` },
+                      ].map((sc) => (
+                        <button
+                          key={sc.id}
+                          type="button"
+                          onClick={() => setSpecialScope(sc.id)}
+                          className={`py-1.5 px-2.5 rounded-lg border text-xs font-semibold transition ${
+                            specialScope === sc.id
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {sc.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {specialScope === 'single' && (
+                      <select
+                        value={specialSingleEmpId}
+                        onChange={(e) => setSpecialSingleEmpId(e.target.value)}
+                        className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs font-medium bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="">Select Employee</option>
+                        {employees.map((e) => (
+                          <option key={e.id} value={e.id}>
+                            {e.employee_code ? `${e.employee_code} - ` : ''}
+                            {e.name} ({e.department || 'General'})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {specialScope === 'multiple' && (
+                      <div className="border border-slate-200 rounded-xl overflow-hidden">
+                        <div className="flex items-center gap-2 p-2 bg-slate-50 border-b border-slate-200">
+                          <input
+                            type="text"
+                            placeholder="Search name, code, dept..."
+                            value={specialSearch}
+                            onChange={(e) => setSpecialSearch(e.target.value)}
+                            className="flex-1 px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setSpecialMultiEmpIds(modalEmps.map((e) => e.id))}
+                            className="text-[11px] font-semibold text-indigo-600 hover:text-indigo-800 whitespace-nowrap"
+                          >
+                            Select All
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSpecialMultiEmpIds([])}
+                            className="text-[11px] font-semibold text-slate-500 hover:text-slate-700 whitespace-nowrap"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                        <div className="max-h-40 overflow-y-auto divide-y divide-slate-100">
+                          {modalEmps.map((e) => (
+                            <label
+                              key={e.id}
+                              className="flex items-center gap-2.5 px-3 py-2 text-xs hover:bg-slate-50 cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={specialMultiEmpIds.includes(e.id)}
+                                onChange={() => toggleMulti(e.id)}
+                                className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                              />
+                              <span className="font-semibold text-slate-800">{e.name}</span>
+                              {e.employee_code && (
+                                <span className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">
+                                  {e.employee_code}
+                                </span>
+                              )}
+                              <span className="ml-auto text-[10px] text-slate-500">
+                                {e.department || 'General'}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {specialScope === 'all' && (
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-800 font-medium">
+                        This will apply to all <strong>{employees.length}</strong> employees from{' '}
+                        <strong>{specialStartDate}</strong> to <strong>{specialEndDate}</strong>.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Optional Note */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Note / Reason (optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={specialNote}
+                      onChange={(e) => setSpecialNote(e.target.value)}
+                      placeholder="e.g. Festival Holiday, Weekly Off, Casual Leave..."
+                      className="w-full px-3 py-2 border border-slate-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                  </div>
+
+                  {/* Actions */}
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setShowSpecialModal(false)}
+                      className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={specialSaving}
+                      className="px-5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-sm transition disabled:opacity-50"
+                    >
+                      {specialSaving ? 'Updating...' : 'Update'}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     );
   }
@@ -1455,11 +1852,32 @@ export default function AttendanceView({
         </div>
 
         {!lockedAbsentByHR && (() => {
+          const isWorker = String(user?.category || 'S').toUpperCase() === 'W';
           const nowDt = new Date(nowTick);
-          const past10AM = nowDt.getHours() >= 10;
-          const past630PM = nowDt.getHours() > 18 || (nowDt.getHours() === 18 && nowDt.getMinutes() >= 30);
+          const nowMins = nowDt.getHours() * 60 + nowDt.getMinutes();
+          const inCutoffMins = isWorker ? 9 * 60 : 10 * 60;
+          const outCutoffMins = isWorker ? 19 * 60 : 18 * 60 + 30;
+          const inWindowLabel = isWorker ? '08:00 AM – 09:00 AM' : '09:00 AM – 10:00 AM';
+          const outWindowLabel = isWorker ? '06:00 PM – 07:00 PM' : '05:30 PM – 06:30 PM';
+          const pastInWindow = nowMins >= inCutoffMins;
+          const pastOutWindow = nowMins >= outCutoffMins;
           const hasPunchedIn = Boolean(todayRecord?.entry_time);
           const hasPunchedOut = Boolean(todayRecord?.exit_time);
+
+          if (!hasPunchedIn && pastInWindow) {
+            const key = `hrams_missed_in_${user.id}_${todayISO()}`;
+            if (!sessionStorage.getItem(key)) {
+              sessionStorage.setItem(key, '1');
+              api.reportMissedPunch('in').catch(() => {});
+            }
+          }
+          if (hasPunchedIn && !hasPunchedOut && pastOutWindow) {
+            const key = `hrams_missed_out_${user.id}_${todayISO()}`;
+            if (!sessionStorage.getItem(key)) {
+              sessionStorage.setItem(key, '1');
+              api.reportMissedPunch('out').catch(() => {});
+            }
+          }
 
           return (
             <form onSubmit={handleEmployeeTimeSubmit} className="space-y-4">
@@ -1467,12 +1885,12 @@ export default function AttendanceView({
               {!filterGatePassOnly && (
                 <div className="space-y-2">
                   <label className="block text-xs font-semibold text-slate-600">
-                    1. Punch In Time (09:00 AM – 10:00 AM · marks Present)
+                    1. Punch In Time ({inWindowLabel} · marks Present)
                   </label>
                   <div className="flex flex-wrap items-center gap-3">
                     <input
                       type="time"
-                      disabled={hasPunchedIn || past10AM}
+                      disabled={hasPunchedIn || pastInWindow}
                       value={hasPunchedIn ? todayRecord.entry_time : entryTime}
                       onChange={(e) => setEntryTime(e.target.value)}
                       className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed"
@@ -1482,7 +1900,7 @@ export default function AttendanceView({
                         <CheckCircle2 className="w-4 h-4" />
                         Punched In at {todayRecord.entry_time}
                       </span>
-                    ) : !past10AM ? (
+                    ) : !pastInWindow ? (
                       <button
                         type="button"
                         disabled={savingId === 'punch_in'}
@@ -1494,10 +1912,10 @@ export default function AttendanceView({
                       </button>
                     ) : null}
                   </div>
-                  {!hasPunchedIn && past10AM && (
+                  {!hasPunchedIn && pastInWindow && (
                     <p className="text-[11px] font-medium text-amber-700 flex items-center gap-1">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      Punch In window (09:00 AM – 10:00 AM) closed. Please contact HR to add your Punch In time.
+                      Punch In window ({inWindowLabel}) closed. HR has been notified to fill your Punch In time manually.
                     </p>
                   )}
                 </div>
@@ -1564,12 +1982,12 @@ export default function AttendanceView({
               {!filterGatePassOnly && (
                 <div className="pt-2 border-t border-slate-100 space-y-2">
                   <label className="block text-xs font-semibold text-slate-600">
-                    2. Punch Out Time (05:30 PM – 06:30 PM)
+                    2. Punch Out Time ({outWindowLabel})
                   </label>
                   <div className="flex flex-wrap items-center gap-3">
                     <input
                       type="time"
-                      disabled={!hasPunchedIn || hasPunchedOut || past630PM}
+                      disabled={!hasPunchedIn || hasPunchedOut || pastOutWindow}
                       value={hasPunchedOut ? todayRecord.exit_time : hasPunchedIn ? exitTime : ''}
                       onChange={(e) => setExitTime(e.target.value)}
                       className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed"
@@ -1579,7 +1997,7 @@ export default function AttendanceView({
                         <CheckCircle2 className="w-4 h-4" />
                         Punched Out at {todayRecord.exit_time}
                       </span>
-                    ) : !past630PM ? (
+                    ) : !pastOutWindow ? (
                       <button
                         type="button"
                         disabled={!hasPunchedIn || !exitTime || savingId === 'punch_out'}
@@ -1594,13 +2012,13 @@ export default function AttendanceView({
                   {!hasPunchedIn && (
                     <p className="text-[11px] font-medium text-amber-700 flex items-center gap-1">
                       <Lock className="w-3 h-3 shrink-0" />
-                      Punch Out is locked until your Punch In time is recorded (contact HR to add Punch In if missed).
+                      Punch Out is locked until your Punch In time is recorded (HR will fill manually if missed).
                     </p>
                   )}
-                  {hasPunchedIn && !hasPunchedOut && past630PM && (
+                  {hasPunchedIn && !hasPunchedOut && pastOutWindow && (
                     <p className="text-[11px] font-medium text-amber-700 flex items-center gap-1">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                      Punch Out window (05:30 PM – 06:30 PM) closed. HR has been notified — please inform HR tomorrow to add your exit time.
+                      Punch Out window ({outWindowLabel}) closed. HR has been notified to fill your exit time manually.
                     </p>
                   )}
                 </div>
