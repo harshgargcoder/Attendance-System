@@ -143,6 +143,51 @@ async function seedDemoUsersIfNeeded() {
   } catch {
     // Ignore if already exists in Auth
   }
+
+  try {
+    const guardUid = await createAuthUserWithSecondary('guard@company.com', 'guard123');
+    const guardDoc = {
+      name: 'Main Gate Security',
+      email: 'guard@company.com',
+      role: 'guard',
+      employee_code: 'YYF-301',
+      department: 'Security',
+      designation: 'Security Guard',
+      phone: '',
+      shift_name: 'General (09:00 - 17:30)',
+      employment_status: 'active',
+      category: 'S',
+      salary: 0,
+      nationality: 'Indian',
+      created_at: new Date().toISOString(),
+    };
+    await setDoc(doc(db, 'users', guardUid), guardDoc);
+    await syncEmployeeDirectoryEntry({ id: guardUid, ...guardDoc });
+  } catch {
+    // Ignore if already exists in Auth
+  }
+}
+
+async function createAndSignInGuardDemoUser() {
+  const cred = await createUserWithEmailAndPassword(auth, 'guard@company.com', 'guard123');
+  const guardUid = cred.user.uid;
+  const guardDoc = {
+    name: 'Main Gate Security',
+    email: 'guard@company.com',
+    role: 'guard',
+    employee_code: 'YYF-301',
+    department: 'Security',
+    designation: 'Security Guard',
+    phone: '',
+    shift_name: 'General (09:00 - 17:30)',
+    employment_status: 'active',
+    category: 'S',
+    salary: 0,
+    nationality: 'Indian',
+    created_at: new Date().toISOString(),
+  };
+  await setDoc(doc(db, 'users', guardUid), guardDoc);
+  await syncEmployeeDirectoryEntry({ id: guardUid, ...guardDoc });
 }
 
 export const api = {
@@ -156,8 +201,9 @@ export const api = {
       if (dirSnap.exists()) {
         email = dirSnap.data().email;
       } else if (raw.toUpperCase() === 'YY-101') {
-        await seedDemoUsersIfNeeded();
         email = 'emp101@company.com';
+      } else if (raw.toUpperCase() === 'YYF-301') {
+        email = 'guard@company.com';
       } else {
         throw new Error('Employee code not found');
       }
@@ -172,6 +218,12 @@ export const api = {
       ) {
         await seedDemoUsersIfNeeded();
         await signInWithEmailAndPassword(auth, email, password);
+      } else if (email === 'guard@company.com' && password === 'guard123') {
+        try {
+          await createAndSignInGuardDemoUser();
+        } catch (createErr) {
+          throw new Error(createErr?.message || err?.message || 'Unable to sign in as Security Guard');
+        }
       } else {
         throw new Error(err?.message || 'Invalid credentials');
       }
@@ -456,13 +508,13 @@ export const api = {
 
   getEmployees: async (dateParam) => {
     const user = await requireCurrentUser();
-    if (user.role !== 'hr') throw new Error('HR access required');
+    if (user.role !== 'hr' && user.role !== 'guard') throw new Error('HR or Security access required');
     const date = dateParam || formatDateISO();
     const month = date.slice(0, 7);
     const [rawUsers, allAtt, allLeaves] = await Promise.all([
       getAllDocs('users'),
       getAllDocs('attendance'),
-      getAllDocs('leave_requests'),
+      user.role === 'hr' ? getAllDocs('leave_requests') : Promise.resolve([]),
     ]);
     const users = await enrichUsers(rawUsers);
     const employees = users
@@ -798,8 +850,9 @@ export const api = {
 
   markAttendance: async (payload) => {
     const user = await requireCurrentUser();
+    const canMarkOthers = user.role === 'hr' || user.role === 'guard';
     const targetEmpId =
-      user.role === 'hr' && payload.employeeId ? String(payload.employeeId) : user.id;
+      canMarkOthers && payload.employeeId ? String(payload.employeeId) : user.id;
     const date = normalizeDateStr(payload.date || formatDateISO());
     const docId = `${targetEmpId}_${date}`;
     const existingSnap = await getDoc(doc(db, 'attendance', docId));
@@ -1722,5 +1775,123 @@ export const api = {
     });
     const filename = `attendance-${report.month}${department !== 'all' ? `-${department}` : ''}.xlsx`;
     await shareOrDownloadFile(blob, filename, 'HRAMS Attendance Sheet');
+  },
+
+  getGuardReportData: async ({ period = 'day', date } = {}) => {
+    const user = await requireCurrentUser();
+    if (user.role !== 'guard' && user.role !== 'hr') {
+      throw new Error('Security Guard or HR access required');
+    }
+    const anchorDate = normalizeDateStr(date || formatDateISO());
+    const [ay, am, ad] = anchorDate.split('-').map(Number);
+
+    let startDate = anchorDate;
+    let endDate = anchorDate;
+    let label = `End of Day Report (${anchorDate})`;
+
+    if (period === 'week') {
+      const endDt = new Date(Date.UTC(ay, am - 1, ad));
+      const startDt = new Date(endDt);
+      startDt.setUTCDate(endDt.getUTCDate() - 6);
+      startDate = startDt.toISOString().slice(0, 10);
+      endDate = anchorDate;
+      label = `End of Week Report (${startDate} to ${endDate})`;
+    } else if (period === 'month') {
+      const monthStr = anchorDate.slice(0, 7);
+      const lastDay = new Date(Date.UTC(ay, am, 0)).getUTCDate();
+      startDate = `${monthStr}-01`;
+      endDate = `${monthStr}-${String(lastDay).padStart(2, '0')}`;
+      label = `End of Month Report (${monthStr})`;
+    }
+
+    const [rawUsers, allAtt] = await Promise.all([
+      getAllDocs('users'),
+      getAllDocs('attendance'),
+    ]);
+    const employees = rawUsers
+      .filter((u) => u.role === 'employee')
+      .sort((a, b) =>
+        String(a.employee_code || a.name || '').localeCompare(
+          String(b.employee_code || b.name || ''),
+          undefined,
+          { numeric: true, sensitivity: 'base' }
+        )
+      );
+    const empMap = new Map(employees.map((e) => [e.id, e]));
+
+    const filteredAtt = allAtt
+      .filter((a) => {
+        const d = String(a.date || '');
+        return d >= startDate && d <= endDate && empMap.has(a.employee_id);
+      })
+      .sort((a, b) => {
+        if (a.date !== b.date) return String(b.date).localeCompare(String(a.date));
+        const ea = empMap.get(a.employee_id) || {};
+        const eb = empMap.get(b.employee_id) || {};
+        return String(ea.employee_code || '').localeCompare(String(eb.employee_code || ''), undefined, {
+          numeric: true,
+        });
+      });
+
+    const rows = filteredAtt.map((r) => {
+      const emp = empMap.get(r.employee_id) || {};
+      return {
+        employee_id: r.employee_id,
+        employee_code: emp.employee_code || '',
+        name: emp.name || 'Employee',
+        department: emp.department || '',
+        date: r.date || '',
+        status: r.status || 'present',
+        entry_time: r.entry_time || '',
+        exit_time: r.exit_time || '',
+        gate_pass_out: r.gate_pass_out || '',
+        gate_pass_in: r.gate_pass_in || '',
+        gate_pass_reason: r.gate_pass_reason || '',
+        late_minutes: Number(r.late_minutes || 0),
+        note: r.note || '',
+      };
+    });
+
+    const summary = {
+      period,
+      startDate,
+      endDate,
+      label,
+      totalEmployees: employees.length,
+      totalRecords: rows.length,
+      present: rows.filter((r) => r.status === 'present').length,
+      halfDay: rows.filter((r) => r.status === 'half_day').length,
+      absent: rows.filter((r) => r.status === 'absent').length,
+      leave: rows.filter((r) => r.status === 'leave').length,
+      gatePasses: rows.filter((r) => Boolean(r.gate_pass_out)).length,
+      gatePassesOpen: rows.filter((r) => Boolean(r.gate_pass_out) && !r.gate_pass_in).length,
+    };
+
+    return { rows, summary };
+  },
+
+  sendGuardReportToHR: async ({ period = 'day', date, summary }) => {
+    const user = await requireCurrentUser();
+    if (user.role !== 'guard' && user.role !== 'hr') {
+      throw new Error('Security Guard or HR access required');
+    }
+    const periodLabel =
+      period === 'month' ? 'End of Month' : period === 'week' ? 'End of Week' : 'End of Day';
+    const refDate = normalizeDateStr(date || formatDateISO());
+    const message = `${periodLabel} gate report submitted by ${user.name} (${user.employee_code || 'Security'}) for ${summary?.startDate || refDate}${
+      summary?.endDate && summary.endDate !== summary.startDate ? ` to ${summary.endDate}` : ''
+    }: ${summary?.present ?? 0} Present, ${summary?.halfDay ?? 0} Half Day, ${summary?.absent ?? 0} Absent, ${summary?.gatePasses ?? 0} Gate Pass(es).`;
+
+    await addDoc(collection(db, 'notifications'), {
+      recipient_role: 'hr',
+      type: 'guard_report',
+      title: `Security ${periodLabel} Report`,
+      message,
+      is_read: false,
+      sender_id: user.id,
+      sender_name: user.name,
+      created_at: new Date().toISOString(),
+    });
+    return { ok: true, message };
   },
 };
