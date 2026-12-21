@@ -17,6 +17,8 @@ build/
 *.keystore
 *.mobileprovision
 client/android/local.properties
+*-firebase-adminsdk-*.json
+ycrm-v2o-firebase-adminsdk-fbsvc-d404c0e4d7.json
 
 # Logs
 *.log

@@ -1,6 +1,7 @@
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
   updatePassword,
@@ -311,6 +312,15 @@ export const api = {
       }
     }
     return { createdCount: created.length, created, errors };
+  },
+
+  sendEmployeePasswordReset: async (email) => {
+    const current = await requireCurrentUser();
+    if (current.role !== 'hr') throw new Error('HR access required');
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail) throw new Error('Employee email is required');
+    await sendPasswordResetEmail(auth, cleanEmail);
+    return { sent: true, email: cleanEmail };
   },
 
   updateEmployee: async (id, payload) => {

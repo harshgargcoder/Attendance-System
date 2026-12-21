@@ -180,6 +180,23 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
     })}`;
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState('');
+  const [sendingReset, setSendingReset] = useState(false);
+
+  const handleSendPasswordReset = async () => {
+    if (!data?.employee?.email) return;
+    if (!window.confirm(`Send a password reset link to ${data.employee.email}?`)) return;
+    setSendingReset(true);
+    setProfileMsg('');
+    setError('');
+    try {
+      await api.sendEmployeePasswordReset(data.employee.email);
+      setProfileMsg(`Password reset email sent to ${data.employee.email}.`);
+    } catch (err) {
+      setError(err.message || 'Failed to send password reset email');
+    } finally {
+      setSendingReset(false);
+    }
+  };
   const [profileForm, setProfileForm] = useState({
     category: 'S',
     factory: 'YYU',
@@ -407,6 +424,15 @@ export default function EmployeeDetailPanel({ employeeIdOrCode, onBack }) {
               className="text-xs font-semibold text-slate-700 focus:outline-none bg-transparent"
             />
           </div>
+          <button
+            type="button"
+            disabled={sendingReset}
+            onClick={handleSendPasswordReset}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 hover:bg-amber-100 shadow-sm disabled:opacity-50"
+            title="Send Firebase password reset email to this employee"
+          >
+            {sendingReset ? 'Sending...' : 'Reset Password'}
+          </button>
           <button
             type="button"
             onClick={() => {
