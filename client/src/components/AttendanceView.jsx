@@ -631,14 +631,6 @@ export default function AttendanceView({
             </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => setShowAddEmp((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition"
-            >
-              <UserPlus className="w-4 h-4" />
-              {showAddEmp ? 'Close Form' : '+ Add Employee'}
-            </button>
             <div className="relative">
               <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -775,94 +767,6 @@ export default function AttendanceView({
             </div>
           </div>
         </div>
-
-        {/* Add Employee Collapsible Form */}
-        {showAddEmp && (
-          <form
-            onSubmit={handleCreateEmployee}
-            className="bg-white rounded-2xl border border-emerald-200 p-5 shadow-sm space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-slate-900">
-                Create New Employee (HR Access)
-              </h3>
-              <span className="text-[11px] text-slate-500">
-                Employee can log in immediately after creation
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <input
-                type="text"
-                required
-                value={newEmp.name}
-                onChange={(e) => setNewEmp({ ...newEmp, name: e.target.value })}
-                placeholder="Full Name *"
-                className="px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <input
-                type="text"
-                required
-                value={newEmp.employeeCode}
-                onChange={(e) => setNewEmp({ ...newEmp, employeeCode: e.target.value })}
-                placeholder="Employee Code * (e.g. YY-106)"
-                className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <input
-                type="email"
-                required
-                value={newEmp.email}
-                onChange={(e) => setNewEmp({ ...newEmp, email: e.target.value })}
-                placeholder="Email *"
-                className="px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <input
-                type="text"
-                value={newEmp.department}
-                onChange={(e) => setNewEmp({ ...newEmp, department: e.target.value })}
-                placeholder="Department"
-                className="px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <input
-                type="text"
-                value={newEmp.designation}
-                onChange={(e) => setNewEmp({ ...newEmp, designation: e.target.value })}
-                placeholder="Designation"
-                className="px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <input
-                type="text"
-                value={newEmp.phone}
-                onChange={(e) => setNewEmp({ ...newEmp, phone: e.target.value })}
-                placeholder="Phone"
-                className="px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <input
-                type="text"
-                required
-                value={newEmp.password}
-                onChange={(e) => setNewEmp({ ...newEmp, password: e.target.value })}
-                placeholder="Password * (min 6 chars)"
-                className="px-3 py-2 rounded-xl border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddEmp(false)}
-                  className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingId === 'create-emp'}
-                  className="flex-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-60"
-                >
-                  {savingId === 'create-emp' ? 'Saving...' : 'Create'}
-                </button>
-              </div>
-            </div>
-          </form>
-        )}
 
         {/* Filter Bar */}
         <div className="bg-white p-3.5 rounded-2xl border border-slate-200/80 shadow-sm grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">

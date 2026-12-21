@@ -386,6 +386,7 @@ export default function App() {
         { id: 'leaves', label: 'Leaves', icon: CalendarClock, group: 'MAIN' },
         { id: 'requests', label: 'My Requests', icon: Inbox, group: 'MAIN' },
         { id: 'notifications', label: 'Notifications', icon: Bell, group: 'SELF SERVICE' },
+        { id: 'my_payroll', label: 'My Payroll', icon: Wallet, group: 'SELF SERVICE' },
         { id: 'documents', label: 'My Documents', icon: FolderOpen, group: 'SELF SERVICE' },
         { id: 'profile', label: 'My Profile', icon: UserCog, group: 'SELF SERVICE' },
         { id: 'support', label: 'Help & Support', icon: HelpCircle, group: 'SELF SERVICE' },
@@ -1115,7 +1116,7 @@ export default function App() {
             />
           )}
           {!isHR &&
-            ['team_requests', 'requests', 'shift_schedule', 'reports', 'documents', 'notifications', 'support'].includes(
+            ['team_requests', 'requests', 'shift_schedule', 'reports', 'my_payroll', 'documents', 'notifications', 'support'].includes(
               activeTab
             ) && (
               <EmployeeWorkspaceViews

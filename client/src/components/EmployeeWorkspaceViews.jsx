@@ -28,6 +28,40 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
   const [leaves, setLeaves] = useState([]);
   const [holidays, setHolidays] = useState([]);
   const [lateSummary, setLateSummary] = useState(null);
+  const [myNotifications, setMyNotifications] = useState([]);
+  const [showPastHolidays, setShowPastHolidays] = useState(false);
+
+  // Employee My Payroll state
+  const [payrollMonth, setPayrollMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [myPayroll, setMyPayroll] = useState(null);
+  const [payrollLoading, setPayrollLoading] = useState(false);
+  const [showPayCorr, setShowPayCorr] = useState(false);
+  const [payCorrType, setPayCorrType] = useState('Deduction Amount Mismatch');
+  const [payCorrValue, setPayCorrValue] = useState('');
+  const [payCorrReason, setPayCorrReason] = useState('');
+  const [payCorrSending, setPayCorrSending] = useState(false);
+  const [payCorrMsg, setPayCorrMsg] = useState('');
+  const [payCorrErr, setPayCorrErr] = useState('');
+
+  useEffect(() => {
+    if (section !== 'my_payroll') return;
+    let active = true;
+    const loadPay = async () => {
+      setPayrollLoading(true);
+      try {
+        const res = await api.getMyPayroll(payrollMonth);
+        if (active) setMyPayroll(res);
+      } catch {
+        if (active) setMyPayroll(null);
+      } finally {
+        if (active) setPayrollLoading(false);
+      }
+    };
+    loadPay();
+    return () => {
+      active = false;
+    };
+  }, [section, payrollMonth]);
 
   // My Requests filters
   const [reqFilter, setReqFilter] = useState('all');
@@ -105,12 +139,13 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
     const load = async () => {
       setLoading(true);
       try {
-        const [attRes, lvRes, holRes, corrRes, permRes] = await Promise.all([
+        const [attRes, lvRes, holRes, corrRes, permRes, notifRes] = await Promise.all([
           api.getAttendance().catch(() => ({ records: [] })),
           api.getLeaves().catch(() => ({ leaves: [] })),
           api.getHolidays().catch(() => ({ holidays: [] })),
           api.getAttendanceCorrections().catch(() => ({ corrections: [] })),
           api.getPermissions().catch(() => ({ permissions: [] })),
+          api.getNotifications().catch(() => ({ notifications: [] })),
         ]);
         if (!active) return;
         setRecords(attRes.records || []);
@@ -119,6 +154,7 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
         setHolidays(holRes.holidays || []);
         setCorrections(corrRes.corrections || []);
         setPermissions(permRes.permissions || []);
+        setMyNotifications(notifRes.notifications || []);
       } finally {
         if (active) setLoading(false);
       }
@@ -1302,8 +1338,271 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
     );
   }
 
+  /* 4B. MY PAYROLL (READ-ONLY) */
+  if (section === 'my_payroll') {
+    const fmtINR = (v) =>
+      `₹${Number(v || 0).toLocaleString('en-IN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`;
+    return (
+      <div className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900">My Payroll (Read-Only)</h2>
+            <p className="text-xs text-slate-500">
+              Exact monthly salary breakdown (no rounding). If anything looks wrong, request a correction from HR.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="month"
+              value={payrollMonth}
+              onChange={(e) => setPayrollMonth(e.target.value)}
+              className="px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setShowPayCorr((v) => !v);
+                setPayCorrMsg('');
+                setPayCorrErr('');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-semibold transition"
+            >
+              {showPayCorr ? 'Close Request Form' : 'Request Correction'}
+            </button>
+          </div>
+        </div>
+
+        {payCorrMsg && (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium">
+            {payCorrMsg}
+          </div>
+        )}
+        {payCorrErr && (
+          <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+            {payCorrErr}
+          </div>
+        )}
+
+        {showPayCorr && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setPayCorrSending(true);
+              setPayCorrMsg('');
+              setPayCorrErr('');
+              try {
+                await api.requestProfileCorrection({
+                  field: `Payroll (${payrollMonth}) — ${payCorrType}`,
+                  currentValue: myPayroll ? `Net ${fmtINR(myPayroll.totalSalary)}` : '',
+                  correctValue: payCorrValue,
+                  reason: payCorrReason,
+                });
+                setPayCorrMsg('Payroll correction request sent to HR!');
+                setPayCorrValue('');
+                setPayCorrReason('');
+                setShowPayCorr(false);
+              } catch (err) {
+                setPayCorrErr(err.message || 'Failed to send request.');
+              } finally {
+                setPayCorrSending(false);
+              }
+            }}
+            className="bg-amber-50/60 rounded-2xl border border-amber-200 p-4 space-y-3 text-xs"
+          >
+            <h3 className="text-sm font-bold text-slate-900">
+              Raise Payroll Correction Request ({payrollMonth})
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Issue Type</label>
+                <select
+                  value={payCorrType}
+                  onChange={(e) => setPayCorrType(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option>Base Salary Mismatch</option>
+                  <option>Deduction Amount Mismatch</option>
+                  <option>Half Day Hours Wrong</option>
+                  <option>Gate Pass Excess Wrong</option>
+                  <option>OT Pay Missing / Wrong</option>
+                  <option>Bonus (+1d) Missing</option>
+                  <option>Absent / Leave Count Wrong</option>
+                  <option>Other Payroll Issue</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Expected / Correct Value *</label>
+                <input
+                  type="text"
+                  required
+                  value={payCorrValue}
+                  onChange={(e) => setPayCorrValue(e.target.value)}
+                  placeholder="e.g. OT 3h = ₹260 / ₹35,000"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Reason / Details</label>
+                <input
+                  type="text"
+                  value={payCorrReason}
+                  onChange={(e) => setPayCorrReason(e.target.value)}
+                  placeholder="Explain the mismatch..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPayCorr(false)}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-600 font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={payCorrSending}
+                className="px-4 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-semibold disabled:opacity-60"
+              >
+                {payCorrSending ? 'Sending...' : 'Send Request to HR'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {payrollLoading ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-400">
+            Calculating your payroll...
+          </div>
+        ) : !myPayroll ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-10 text-center text-sm text-slate-400">
+            No payroll record available for {payrollMonth}.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+              <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
+                <p className="text-[10px] font-semibold text-slate-500">Base Salary</p>
+                <p className="text-base font-bold text-slate-900 mt-1">{fmtINR(myPayroll.salary)}</p>
+              </div>
+              <div className="p-4 rounded-2xl bg-white border border-slate-200 shadow-sm">
+                <p className="text-[10px] font-semibold text-slate-500">Per Day / Hour</p>
+                <p className="text-base font-bold text-slate-900 mt-1">{fmtINR(myPayroll.perDay)}</p>
+                <p className="text-[10px] text-slate-400">{fmtINR(myPayroll.perHour)}/h</p>
+              </div>
+              <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200/80 shadow-sm">
+                <p className="text-[10px] font-semibold text-rose-700">Total Deductions</p>
+                <p className="text-base font-bold text-rose-700 mt-1">-{fmtINR(myPayroll.totalDeduction)}</p>
+              </div>
+              <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200/80 shadow-sm">
+                <p className="text-[10px] font-semibold text-sky-700">OT Pay (Workers)</p>
+                <p className="text-base font-bold text-sky-700 mt-1">
+                  {myPayroll.isWorker ? `${fmtINR(myPayroll.otPayThisMonth)}` : 'No OT'}
+                </p>
+                {myPayroll.isWorker && (
+                  <p className="text-[10px] text-sky-600">{myPayroll.otHours} full hrs</p>
+                )}
+              </div>
+              <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 shadow-sm">
+                <p className="text-[10px] font-semibold text-emerald-700">Bonus (+1d)</p>
+                <p className="text-base font-bold text-emerald-700 mt-1">{fmtINR(myPayroll.attendanceExtra)}</p>
+                <p className="text-[10px] text-emerald-600">{myPayroll.attendanceExtraDays} day(s)</p>
+              </div>
+              <div className="p-4 rounded-2xl bg-indigo-600 text-white shadow-sm">
+                <p className="text-[10px] font-semibold text-indigo-100">Net Total Salary</p>
+                <p className="text-base font-bold mt-1">{fmtINR(myPayroll.totalSalary)}</p>
+                {myPayroll.hasOverride && (
+                  <p className="text-[10px] text-amber-200 font-semibold">Adjusted by HR</p>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-3 text-xs">
+              <h3 className="text-sm font-bold text-slate-900">Breakdown ({myPayroll.month})</h3>
+              <div className="flex flex-wrap gap-2 font-semibold">
+                <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
+                  Paid Days: {myPayroll.paidDays}/{myPayroll.daysInMonth}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">
+                  Present: {myPayroll.presentDays} · Week Off: {myPayroll.weekoffDays} · Holiday: {myPayroll.holidayDays}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700">
+                  Abs/Leave ({myPayroll.absentDays + myPayroll.leaveDays}d): -{fmtINR(myPayroll.absentLeaveDeduction)}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-amber-50 text-amber-800">
+                  Half Day ({myPayroll.halfDayCount}d · {myPayroll.halfDayShortHours}h): -{fmtINR(myPayroll.halfDayDeduction)}
+                </span>
+                {myPayroll.gatePassDeduction > 0 && (
+                  <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700">
+                    GP Excess ({Math.floor(myPayroll.gpExcessMinutes / 60)}h {myPayroll.gpExcessMinutes % 60}m): -{fmtINR(myPayroll.gatePassDeduction)}
+                  </span>
+                )}
+                {myPayroll.lateDeduction > 0 && (
+                  <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700">
+                    Late Rule (-{myPayroll.lateDeductionDays}d): -{fmtINR(myPayroll.lateDeduction)}
+                  </span>
+                )}
+                {myPayroll.extraDeduction > 0 && (
+                  <span className="px-2.5 py-1 rounded-full bg-rose-50 text-rose-700">
+                    Extra Ded: -{fmtINR(myPayroll.extraDeduction)}
+                  </span>
+                )}
+                {myPayroll.extraAllowance > 0 && (
+                  <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700">
+                    Allowance: +{fmtINR(myPayroll.extraAllowance)}
+                  </span>
+                )}
+              </div>
+              {myPayroll.overrideNote && (
+                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 font-medium">
+                  HR Note: {myPayroll.overrideNote}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   /* 4. NOTIFICATIONS & ANNOUNCEMENTS */
   if (section === 'notifications') {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const curMonthStr = todayStr.slice(0, 7);
+    const upcomingHolidays = holidays
+      .filter((h) => h.date && String(h.date).slice(0, 10) >= todayStr)
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const displayedHolidays = showPastHolidays ? holidays : upcomingHolidays;
+    const unreadNotifs = myNotifications.filter((n) => !n.is_read).length;
+
+    // Monthly gate pass mins (excluding lunch 12:30-13:00)
+    const monthGpMins = records
+      .filter((r) => String(r.date || '').startsWith(curMonthStr) && r.gate_pass_out && r.gate_pass_in)
+      .reduce((acc, r) => {
+        const toM = (t) => {
+          const [h, m] = String(t).split(':').map(Number);
+          return Number.isNaN(h) || Number.isNaN(m) ? null : h * 60 + m;
+        };
+        const o = toM(r.gate_pass_out);
+        const i = toM(r.gate_pass_in);
+        if (o == null || i == null || i <= o) return acc;
+        const overlap = Math.max(0, Math.min(i, 780) - Math.max(o, 750));
+        return acc + Math.max(0, i - o - overlap);
+      }, 0);
+
+    const handleMarkAllRead = async () => {
+      try {
+        await api.markAllNotificationsRead();
+        setMyNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      } catch {
+        // ignore
+      }
+    };
+
     return (
       <div className="space-y-5">
         <div>
@@ -1315,18 +1614,78 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-3">
-            <div className="flex items-center gap-2">
-              <Bell className="w-4 h-4 text-indigo-600" />
-              <h3 className="text-sm font-bold text-slate-900">Policy &amp; Personal Alerts</h3>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bell className="w-4 h-4 text-indigo-600" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Policy &amp; Personal Alerts
+                  {unreadNotifs > 0 && (
+                    <span className="ml-2 px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">
+                      {unreadNotifs} unread
+                    </span>
+                  )}
+                </h3>
+              </div>
+              {unreadNotifs > 0 && (
+                <button
+                  type="button"
+                  onClick={handleMarkAllRead}
+                  className="text-[11px] font-semibold text-indigo-600 hover:underline"
+                >
+                  Mark all read
+                </button>
+              )}
             </div>
-            <div className="space-y-2.5">
-              <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-100">
-                <p className="text-xs font-bold text-indigo-900">Monthly Late Allowance Status</p>
+            <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
+              <div
+                className={`p-3.5 rounded-xl border ${
+                  (lateSummary?.used ?? 0) > (lateSummary?.limit ?? 30)
+                    ? 'bg-rose-50/80 border-rose-200'
+                    : 'bg-indigo-50/70 border-indigo-100'
+                }`}
+              >
+                <p className="text-xs font-bold text-indigo-900">Monthly Late Allowance Status (Rule 11)</p>
                 <p className="text-xs text-slate-600 mt-0.5">
                   You have used <strong>{lateSummary?.used ?? 0}</strong> of your{' '}
-                  <strong>{lateSummary?.limit ?? 30} min</strong> monthly late allowance.
+                  <strong>{lateSummary?.limit ?? 30} min</strong> monthly late allowance (only &gt;10m late counted; &gt;30m → every 3rd late = Half Day).
                 </p>
               </div>
+              <div
+                className={`p-3.5 rounded-xl border ${
+                  monthGpMins > 180
+                    ? 'bg-rose-50/80 border-rose-200'
+                    : 'bg-sky-50/60 border-sky-100'
+                }`}
+              >
+                <p className="text-xs font-bold text-slate-900">Monthly Gate Pass Usage (Rule 5)</p>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Used <strong>{Math.floor(monthGpMins / 60)}h {monthGpMins % 60}m</strong> of <strong>3h 0m</strong> free limit (lunch 12:30–1:00 PM excluded).
+                  {monthGpMins > 180 && (
+                    <span className="text-rose-700 font-semibold"> Exceeded — extra minutes deducted in payroll.</span>
+                  )}
+                </p>
+              </div>
+
+              {myNotifications.map((n) => (
+                <div
+                  key={n.id}
+                  className={`p-3.5 rounded-xl border ${
+                    n.is_read ? 'bg-slate-50 border-slate-100' : 'bg-amber-50/60 border-amber-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                      {!n.is_read && <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />}
+                      {n.title || 'Notification'}
+                    </p>
+                    <span className="text-[10px] text-slate-400 shrink-0">
+                      {n.created_at ? String(n.created_at).slice(0, 10) : ''}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-0.5">{n.message}</p>
+                </div>
+              ))}
+
               {leaves.slice(0, 4).map((lv) => (
                 <div key={lv.id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
                   <div className="flex items-center justify-between gap-2">
@@ -1340,19 +1699,45 @@ export default function EmployeeWorkspaceViews({ section, user, onNavigate }) {
                   <p className="text-xs text-slate-600 mt-0.5">{lv.review_note || lv.reason}</p>
                 </div>
               ))}
+
+              {permissions.slice(0, 4).map((p) => (
+                <div key={p.id} className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-bold text-slate-800">
+                      {p.permission_type || 'Gate Pass'}{' '}
+                      {p.status === 'approved' ? 'Approved' : p.status === 'rejected' ? 'Rejected' : 'Pending'}
+                    </p>
+                    <span className="text-[11px] text-slate-400">{p.date}</span>
+                  </div>
+                  <p className="text-xs text-slate-600 mt-0.5">{p.decision_note || p.reason}</p>
+                </div>
+              ))}
             </div>
           </div>
 
           <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-3">
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-violet-600" />
-              <h3 className="text-sm font-bold text-slate-900">Upcoming Holidays</h3>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-violet-600" />
+                <h3 className="text-sm font-bold text-slate-900">
+                  Upcoming Holidays ({upcomingHolidays.length})
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPastHolidays((v) => !v)}
+                className="text-[11px] font-semibold text-indigo-600 hover:underline"
+              >
+                {showPastHolidays ? 'Show Upcoming Only' : 'Show All / Past'}
+              </button>
             </div>
-            {holidays.length === 0 ? (
-              <p className="text-xs text-slate-400 py-6 text-center">No holidays configured.</p>
+            {displayedHolidays.length === 0 ? (
+              <p className="text-xs text-slate-400 py-6 text-center">
+                No upcoming holidays remaining from {todayStr}.
+              </p>
             ) : (
-              <div className="space-y-2.5">
-                {holidays.map((h) => (
+              <div className="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
+                {displayedHolidays.map((h) => (
                   <div
                     key={h.id}
                     className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-slate-50 border border-slate-100"

@@ -812,6 +812,233 @@ function formatSignedHours(hours, sign) {
   return `${sign}${str}`;
 }
 
+export async function getMyPayroll(currentUser, monthParam) {
+  const month = monthParam || formatDateISO().slice(0, 7);
+  const [y, m] = month.split('-').map(Number);
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const weekdayLetters = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+  const dayMeta = Array.from({ length: daysInMonth }, (_, i) => {
+    const dt = new Date(y, m - 1, i + 1);
+    return { day: i + 1, weekday: weekdayLetters[dt.getDay()], isSunday: dt.getDay() === 0 };
+  });
+  const sundayCount = dayMeta.filter((d) => d.isSunday).length;
+  const scheduledWorkingDays = daysInMonth - sundayCount;
+
+  const [myAtt, myLeaves, myAdj, allHolidays, allSettings] = await Promise.all([
+    getDocsForEmployee('attendance', currentUser.id),
+    getDocsForEmployee('leave_requests', currentUser.id),
+    getDocsForEmployee('employee_adjustments', currentUser.id).catch(() => []),
+    getAllDocs('holidays').catch(() => []),
+    getAllDocs('company_settings').catch(() => []),
+  ]);
+
+  const overrideDoc = allSettings.find((s) => s.id === `payroll_overrides_${month}`);
+  const ov = overrideDoc?.overrides?.[currentUser.id] || null;
+
+  const monthHolidays = new Set(
+    allHolidays
+      .filter((h) => String(h.date || '').startsWith(month) && h.status !== 'inactive')
+      .map((h) => h.date)
+  );
+  const attByDate = new Map(
+    myAtt
+      .filter((a) => String(a.date || '').startsWith(month))
+      .map((a) => [a.date, a])
+  );
+
+  const isWorker = String(currentUser.category || 'S').toUpperCase() === 'W';
+  const shiftHours = isWorker ? 10 : 8.5;
+  let presentDays = 0;
+  let halfDayCount = 0;
+  let halfDayShortHours = 0;
+  let halfDayFallbackCount = 0;
+  let workingDays = 0;
+  let absentDays = 0;
+  let holidayDays = 0;
+  let weekoffDays = 0;
+  let manualLeaveDays = 0;
+  let gpMins = 0;
+  let otHoursTotal = 0;
+  let totalLateMins = 0;
+  let lateOccurrences = 0;
+
+  for (let dayNum = 1; dayNum <= daysInMonth; dayNum++) {
+    const dateStr = `${month}-${String(dayNum).padStart(2, '0')}`;
+    const rec = attByDate.get(dateStr);
+    if (rec) {
+      if (rec.status === 'holiday') {
+        holidayDays += 1;
+        continue;
+      }
+      if (rec.status === 'weekoff') {
+        weekoffDays += 1;
+        continue;
+      }
+      if (rec.status === 'leave') {
+        manualLeaveDays += 1;
+        continue;
+      }
+      const recGpMins = calcGatePassMinutes(rec);
+      gpMins += recGpMins;
+      if (isWorker) {
+        if (Number(rec.overtime_minutes || 0) > 0) {
+          otHoursTotal += Math.floor(Number(rec.overtime_minutes || 0) / 60);
+        } else if (rec.exit_time) {
+          const exitMins = timeToMinutes(rec.exit_time);
+          if (exitMins != null && exitMins > 1080) {
+            otHoursTotal += Math.floor((exitMins - 1080) / 60);
+          }
+        }
+      }
+      const lm = Number(rec.late_minutes || 0);
+      if (lm > 10) {
+        totalLateMins += lm;
+        lateOccurrences += 1;
+      }
+      if (
+        rec.status !== 'absent' &&
+        rec.worked_minutes != null &&
+        Number(rec.worked_minutes) > 0 &&
+        Number(rec.worked_minutes) < 240 &&
+        recGpMins === 0
+      ) {
+        absentDays += 1;
+      } else if (rec.status === 'present') {
+        if (recGpMins > MAX_DAILY_GATE_PASS_MINUTES) {
+          halfDayCount += 1;
+          workingDays += 0.5;
+          halfDayShortHours +=
+            rec.worked_minutes != null && Number(rec.worked_minutes) > 0
+              ? Math.max(0, shiftHours - Number(rec.worked_minutes) / 60)
+              : recGpMins / 60;
+        } else {
+          presentDays += 1;
+          workingDays += 1;
+        }
+      } else if (rec.status === 'half_day') {
+        halfDayCount += 1;
+        workingDays += 0.5;
+        if (rec.worked_minutes != null && Number(rec.worked_minutes) > 0) {
+          halfDayShortHours += Math.max(0, shiftHours - Number(rec.worked_minutes) / 60);
+        } else {
+          halfDayFallbackCount += 1;
+        }
+      } else {
+        absentDays += 1;
+      }
+    } else if (monthHolidays.has(dateStr)) {
+      holidayDays += 1;
+    } else if (dayMeta[dayNum - 1].isSunday) {
+      weekoffDays += 1;
+    }
+  }
+
+  const approvedLeaveDays = myLeaves.filter(
+    (l) =>
+      l.status === 'approved' &&
+      String(l.start_date || '').slice(0, 7) <= month &&
+      String(l.end_date || '').slice(0, 7) >= month
+  ).length;
+  const leaveDays = approvedLeaveDays + manualLeaveDays;
+  const hasAdjustmentLeave = myAdj.some(
+    (adj) =>
+      String(adj.created_at || adj.month || '').startsWith(month) &&
+      (Number(adj.present_delta || 0) > 0 || Number(adj.absent_delta || 0) < 0)
+  );
+
+  const round2 = (n) => Number(Number(n || 0).toFixed(2));
+  const baseSalary =
+    ov?.baseSalary != null && ov.baseSalary !== '' ? Number(ov.baseSalary) : Number(currentUser.salary || 0);
+  const perDay = daysInMonth > 0 ? baseSalary / daysInMonth : 0;
+  const perHour = perDay / shiftHours;
+
+  const lateHalfDays =
+    totalLateMins > MONTHLY_LATE_LIMIT_MINUTES
+      ? Math.floor(lateOccurrences / LATE_DEDUCTION_EVERY_NTH)
+      : 0;
+  const lateDeductionDays = lateHalfDays * 0.5;
+
+  const absentLeaveDeduction = (absentDays + leaveDays) * perDay;
+  const halfDayDeduction = halfDayShortHours * perHour + halfDayFallbackCount * 0.5 * perDay;
+  const lateDeduction = lateDeductionDays * perDay;
+  const gpExcessMinutes = Math.max(0, gpMins - MAX_MONTHLY_GATE_PASS_MINUTES);
+  const gatePassDeduction = (gpExcessMinutes / 60) * perHour;
+  const autoDeductionTotal =
+    absentLeaveDeduction + halfDayDeduction + lateDeduction + gatePassDeduction;
+  const extraDeduction = ov?.extraDeduction != null && ov.extraDeduction !== '' ? Number(ov.extraDeduction) : 0;
+  const extraAllowance = ov?.extraAllowance != null && ov.extraAllowance !== '' ? Number(ov.extraAllowance) : 0;
+
+  const paidDays = Math.max(
+    0,
+    Math.min(daysInMonth, workingDays + holidayDays + weekoffDays) - lateDeductionDays
+  );
+  const eligibleForFullBonus =
+    absentDays === 0 &&
+    halfDayCount === 0 &&
+    leaveDays === 0 &&
+    !hasAdjustmentLeave &&
+    lateHalfDays === 0 &&
+    scheduledWorkingDays > 0 &&
+    presentDays + holidayDays >= scheduledWorkingDays;
+  const autoBonusDays = eligibleForFullBonus ? 1 : 0;
+  const attendanceExtraDays =
+    ov?.bonusDays != null && ov.bonusDays !== '' ? Number(ov.bonusDays) : autoBonusDays;
+  const attendanceExtra =
+    ov?.bonusAmount != null && ov.bonusAmount !== ''
+      ? Number(ov.bonusAmount)
+      : attendanceExtraDays * perDay;
+  const otHours =
+    ov?.otHours != null && ov.otHours !== '' ? Number(ov.otHours) : isWorker ? otHoursTotal : 0;
+  const salaryThisMonth = round2(
+    Math.max(0, baseSalary - autoDeductionTotal - extraDeduction + extraAllowance)
+  );
+  const otPayThisMonth = round2(
+    ov?.otPay != null && ov.otPay !== '' ? Number(ov.otPay) : otHours * perHour
+  );
+  const totalSalary = round2(salaryThisMonth + otPayThisMonth + attendanceExtra);
+
+  return {
+    month,
+    daysInMonth,
+    scheduledWorkingDays,
+    sundayCount,
+    isWorker,
+    shiftHours,
+    salary: round2(baseSalary),
+    perDay: round2(perDay),
+    perHour: round2(perHour),
+    paidDays: round2(paidDays),
+    presentDays,
+    holidayDays,
+    weekoffDays,
+    absentDays,
+    leaveDays,
+    halfDayCount,
+    halfDayShortHours: round2(halfDayShortHours),
+    gpMins,
+    gpExcessMinutes,
+    gatePassDeduction: round2(gatePassDeduction),
+    totalLateMins,
+    lateOccurrences,
+    lateHalfDays,
+    lateDeductionDays,
+    absentLeaveDeduction: round2(absentLeaveDeduction),
+    halfDayDeduction: round2(halfDayDeduction),
+    lateDeduction: round2(lateDeduction),
+    extraDeduction: round2(extraDeduction),
+    extraAllowance: round2(extraAllowance),
+    totalDeduction: round2(autoDeductionTotal + extraDeduction),
+    otHours,
+    otPayThisMonth,
+    attendanceExtraDays,
+    attendanceExtra: round2(attendanceExtra),
+    salaryThisMonth,
+    totalSalary,
+    hasOverride: Boolean(ov),
+    overrideNote: ov?.note || '',
+  };
+}
+
 export async function getMonthlyHRReport(monthParam, department = 'all') {
   const month = monthParam || formatDateISO().slice(0, 7);
   const [y, m] = month.split('-').map(Number);

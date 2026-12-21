@@ -12,6 +12,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { api } from '../api';
+import Pagination from './Pagination';
 
 const TYPE_STYLES = {
   'Public Holiday': 'bg-indigo-100 text-indigo-700',
@@ -33,6 +34,12 @@ export default function HolidayCalendarView() {
   const [search, setSearch] = useState('');
   const [yearFilter, setYearFilter] = useState('all');
   const [deptFilter, setDeptFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const PAGE_SIZE = 10;
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, yearFilter, deptFilter, activeTab]);
   const [typeFilter, setTypeFilter] = useState('all');
   const [calMonth, setCalMonth] = useState(new Date().toISOString().slice(0, 7));
 
@@ -122,17 +129,32 @@ export default function HolidayCalendarView() {
     new Set(holidays.map((h) => h.applicable_to || 'All Departments').filter(Boolean))
   );
 
-  const filtered = holidays.filter((h) => {
-    if (activeTab === 'optional' && !['Optional Holiday', 'Festival Holiday'].includes(h.type))
-      return false;
-    if (activeTab === 'shutdown' && h.type !== 'Plant Shutdown') return false;
-    if (yearFilter !== 'all' && !String(h.date).startsWith(yearFilter)) return false;
-    if (deptFilter !== 'all' && (h.applicable_to || 'All Departments') !== deptFilter) return false;
-    if (typeFilter !== 'all' && h.type !== typeFilter) return false;
-    const q = search.trim().toLowerCase();
-    if (q && !h.title.toLowerCase().includes(q)) return false;
-    return true;
-  });
+  const todayISO = new Date().toISOString().slice(0, 10);
+  const currentYM = todayISO.slice(0, 7);
+
+  const filtered = holidays
+    .filter((h) => {
+      if (activeTab === 'optional' && !['Optional Holiday', 'Festival Holiday'].includes(h.type))
+        return false;
+      if (activeTab === 'shutdown' && h.type !== 'Plant Shutdown') return false;
+      if (yearFilter !== 'all' && !String(h.date).startsWith(yearFilter)) return false;
+      if (deptFilter !== 'all' && (h.applicable_to || 'All Departments') !== deptFilter) return false;
+      if (typeFilter !== 'all' && h.type !== typeFilter) return false;
+      const q = search.trim().toLowerCase();
+      if (q && !h.title.toLowerCase().includes(q)) return false;
+      return true;
+    })
+    .sort((a, b) => {
+      const da = String(a.date || '').slice(0, 10);
+      const db = String(b.date || '').slice(0, 10);
+      const aCur = da.startsWith(currentYM);
+      const bCur = db.startsWith(currentYM);
+      if (aCur !== bCur) return aCur ? -1 : 1; // Current month & year ALWAYS at top
+      const aUp = da >= todayISO;
+      const bUp = db >= todayISO;
+      if (aUp !== bUp) return aUp ? -1 : 1; // Upcoming before past
+      return aUp ? da.localeCompare(db) : db.localeCompare(da);
+    });
 
   // Mini Calendar computation
   const [calYear, calMon] = calMonth.split('-').map(Number);
@@ -440,9 +462,13 @@ export default function HolidayCalendarView() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {filtered.map((h, idx) => (
+                      {filtered
+                        .slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+                        .map((h, idx) => (
                         <tr key={h.id} className="hover:bg-slate-50/60">
-                          <td className="py-3 px-4 text-slate-400 font-semibold">{idx + 1}</td>
+                          <td className="py-3 px-4 text-slate-400 font-semibold">
+                            {(page - 1) * PAGE_SIZE + idx + 1}
+                          </td>
                           <td className="py-3 px-4 font-bold text-slate-900">{h.title}</td>
                           <td className="py-3 px-4 font-semibold text-slate-700 whitespace-nowrap">
                             {h.date}
@@ -479,6 +505,14 @@ export default function HolidayCalendarView() {
                     </tbody>
                   </table>
                 </div>
+              )}
+              {!loading && filtered.length > 0 && (
+                <Pagination
+                  currentPage={page}
+                  totalItems={filtered.length}
+                  pageSize={PAGE_SIZE}
+                  onPageChange={setPage}
+                />
               )}
             </>
           )}
@@ -569,7 +603,11 @@ export default function HolidayCalendarView() {
               <h3 className="text-sm font-bold text-slate-900">Upcoming Events</h3>
             </div>
             <div className="divide-y divide-slate-100 max-h-56 overflow-y-auto">
-              {holidays.slice(0, 4).map((h) => (
+              {holidays
+                .filter((h) => String(h.date || '').slice(0, 10) >= todayISO)
+                .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+                .slice(0, 4)
+                .map((h) => (
                 <div key={`h-${h.id}`} className="py-2 flex items-center justify-between text-xs">
                   <div>
                     <p className="font-bold text-slate-900">{h.title}</p>

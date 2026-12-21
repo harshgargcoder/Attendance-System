@@ -50,6 +50,7 @@ import {
   getExportData,
   getHRAnalytics,
   getMonthlyHRReport,
+  getMyPayroll,
 } from './services/firebaseAnalytics';
 import * as XLSX from 'xlsx';
 import { shareOrDownloadFile } from './utils/exportFile';
@@ -417,6 +418,11 @@ export const api = {
       left_date: restore ? null : formatDateISO(),
     });
     return { ok: true };
+  },
+
+  getMyPayroll: async (month) => {
+    const user = await requireCurrentUser();
+    return getMyPayroll(user, month);
   },
 
   getMonthlyHRReport: async (month, department = 'all') => {
