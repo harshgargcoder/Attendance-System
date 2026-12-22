@@ -13,6 +13,10 @@ service cloud.firestore {
       return isSignedIn() && userDoc(request.auth.uid).role == 'hr';
     }
 
+    function isGuard() {
+      return isSignedIn() && userDoc(request.auth.uid).role == 'guard';
+    }
+
     function isOwner(uid) {
       return isSignedIn() && request.auth.uid == uid;
     }
@@ -41,9 +45,11 @@ service cloud.firestore {
     // Attendance records: doc ID is "{employeeId}_{YYYY-MM-DD}"
     match /attendance/{docId} {
       allow read: if isHR()
+        || isGuard()
         || (isSignedIn() && resource.data.employee_id == request.auth.uid)
         || (isSignedIn() && isTeamLeaderOf(resource.data.employee_id));
       allow create, update: if isHR()
+        || isGuard()
         || (isSignedIn() && request.resource.data.employee_id == request.auth.uid);
       allow delete: if isHR();
     }

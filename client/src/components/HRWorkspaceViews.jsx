@@ -17,7 +17,12 @@ import {
   Search,
 } from 'lucide-react';
 import { api } from '../api';
-import { isMobileWebView, shareOrDownloadFile, exportPdfTable } from '../utils/exportFile';
+import {
+  isMobileWebView,
+  shareOrDownloadFile,
+  exportPdfTable,
+  getAttendanceStatusStyle,
+} from '../utils/exportFile';
 import Pagination from './Pagination';
 import ShiftManagementView from './ShiftManagementView';
 import HolidayCalendarView from './HolidayCalendarView';
@@ -109,16 +114,20 @@ export default function HRWorkspaceViews({ section }) {
     try {
       const data = await api.getExportData(exportMonth, exportDept);
       const rowsHtml = (data.rows || [])
-        .map(
-          (r) => `
+        .map((r) => {
+          const st = getAttendanceStatusStyle(r.status);
+          const statusStyle = st
+            ? `style="background:#${st.bgHex};color:#${st.fgHex};font-weight:700;"`
+            : '';
+          return `
           <tr>
             <td>${r.employee_code || ''}</td><td>${r.name || ''}</td><td>${r.department || ''}</td>
-            <td>${r.date || ''}</td><td>${String(r.status || '').toUpperCase()}</td>
+            <td>${r.date || ''}</td><td ${statusStyle}>${String(r.status || '').toUpperCase()}</td>
             <td>${r.entry_time || '—'}</td><td>${r.exit_time || '—'}</td><td>${r.late_minutes || 0}m</td>
-          </tr>`
-        )
+          </tr>`;
+        })
         .join('');
-      const html = `<html><head><meta charset="utf-8"><title>HRAMS Report</title><style>body{font-family:Arial;padding:24px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left}th{background:#f1f5f9}</style></head><body><h2>HRAMS Report (${data.month})</h2><table><thead><tr><th>Code</th><th>Name</th><th>Dept</th><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Late</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`;
+      const html = `<html><head><meta charset="utf-8"><title>HRAMS Report</title><style>body{font-family:Arial;padding:24px;-webkit-print-color-adjust:exact;print-color-adjust:exact}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left}th{background:#4f46e5;color:#fff}</style></head><body><h2>HRAMS Report (${data.month})</h2><table><thead><tr><th>Code</th><th>Name</th><th>Dept</th><th>Date</th><th>Status</th><th>In</th><th>Out</th><th>Late</th></tr></thead><tbody>${rowsHtml}</tbody></table></body></html>`;
       if (isMobileWebView()) {
         await exportPdfTable({
           title: `HRAMS Report (${data.month})`,

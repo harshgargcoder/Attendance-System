@@ -61,6 +61,9 @@ export default function AuthScreen({ onAuthSuccess }) {
     if (type === 'hr') {
       setEmail('hr@company.com');
       setPassword('hr1234');
+    } else if (type === 'guard') {
+      setEmail('YYF-301');
+      setPassword('guard123');
     } else {
       setEmail('YY-101');
       setPassword('admin123');
@@ -353,22 +356,30 @@ export default function AuthScreen({ onAuthSuccess }) {
             </div>
 
             {/* Quick Demo Switcher */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => fillDemo('hr')}
-                className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-indigo-200 bg-indigo-50/80 text-indigo-700 text-sm font-semibold hover:bg-indigo-100 transition"
+                className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-indigo-200 bg-indigo-50/80 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 transition"
               >
-                <ShieldCheck className="w-4 h-4" />
-                Demo HR
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                HR
               </button>
               <button
                 type="button"
                 onClick={() => fillDemo('employee')}
-                className="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-emerald-200 bg-emerald-50/80 text-emerald-700 text-sm font-semibold hover:bg-emerald-100 transition"
+                className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-emerald-200 bg-emerald-50/80 text-emerald-700 text-xs font-semibold hover:bg-emerald-100 transition"
               >
-                <UserCheck className="w-4 h-4" />
-                Demo Employee
+                <UserCheck className="w-4 h-4 shrink-0" />
+                Employee
+              </button>
+              <button
+                type="button"
+                onClick={() => fillDemo('guard')}
+                className="flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl border border-amber-200 bg-amber-50/80 text-amber-800 text-xs font-semibold hover:bg-amber-100 transition"
+              >
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                Security
               </button>
             </div>
 
