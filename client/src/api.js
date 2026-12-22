@@ -83,6 +83,7 @@ async function requireCurrentUser() {
 export function subscribeRealtimeEvents(onEvent) {
   const unsubs = [
     onSnapshot(collection(db, 'attendance'), () => onEvent({ type: 'attendance_updated' }), () => {}),
+    onSnapshot(collection(db, 'guard_attendance'), () => onEvent({ type: 'attendance_updated' }), () => {}),
     onSnapshot(collection(db, 'leave_requests'), () => onEvent({ type: 'leave_updated' }), () => {}),
     onSnapshot(collection(db, 'permission_requests'), () => onEvent({ type: 'permission_updated' }), () => {}),
     onSnapshot(collection(db, 'notifications'), () => onEvent({ type: 'notification_updated' }), () => {}),
@@ -511,9 +512,11 @@ export const api = {
     if (user.role !== 'hr' && user.role !== 'guard') throw new Error('HR or Security access required');
     const date = dateParam || formatDateISO();
     const month = date.slice(0, 7);
-    const [rawUsers, allAtt, allLeaves] = await Promise.all([
+    const isGuardUser = user.role === 'guard';
+    const [rawUsers, allAtt, allGuardAtt, allLeaves] = await Promise.all([
       getAllDocs('users'),
-      getAllDocs('attendance'),
+      isGuardUser ? getAllDocs('guard_attendance') : getAllDocs('attendance'),
+      user.role === 'hr' ? getAllDocs('guard_attendance').catch(() => []) : Promise.resolve([]),
       user.role === 'hr' ? getAllDocs('leave_requests') : Promise.resolve([]),
     ]);
     const users = await enrichUsers(rawUsers);
@@ -528,6 +531,10 @@ export const api = {
       employees: employees.map((e) => {
         const empAtt = allAtt.filter((a) => a.employee_id === e.id);
         const todayRec = empAtt.find((a) => a.date === date);
+        const guardRec =
+          user.role === 'hr'
+            ? allGuardAtt.find((g) => g.employee_id === e.id && g.date === date)
+            : null;
         const monthAtt = empAtt.filter((a) => String(a.date || '').startsWith(month));
         const workingAtt = empAtt.filter(
           (a) => a.status !== 'weekoff' && a.status !== 'holiday'
@@ -574,6 +581,7 @@ export const api = {
           monthlyLateHalfDays === 0;
         return {
           ...e,
+          today: todayRec || null,
           on_leave_today: onLeaveToday,
           today_status: todayRec?.status || null,
           today_entry_time: todayRec?.entry_time || null,
@@ -588,6 +596,13 @@ export const api = {
           today_gate_pass_reason: todayRec?.gate_pass_reason || '',
           today_gate_pass_approved_by: todayRec?.gate_pass_approved_by || '',
           today_note: todayRec?.note || '',
+          guard_status: guardRec?.status || null,
+          guard_entry_time: guardRec?.entry_time || null,
+          guard_exit_time: guardRec?.exit_time || null,
+          guard_gate_pass_out: guardRec?.gate_pass_out || null,
+          guard_gate_pass_in: guardRec?.gate_pass_in || null,
+          guard_gate_pass_reason: guardRec?.gate_pass_reason || '',
+          guard_note: guardRec?.note || '',
           present_count: present,
           half_day_count: halfDay,
           total_count: total,
@@ -855,7 +870,8 @@ export const api = {
       canMarkOthers && payload.employeeId ? String(payload.employeeId) : user.id;
     const date = normalizeDateStr(payload.date || formatDateISO());
     const docId = `${targetEmpId}_${date}`;
-    const existingSnap = await getDoc(doc(db, 'attendance', docId));
+    const targetCol = user.role === 'guard' ? 'guard_attendance' : 'attendance';
+    const existingSnap = await getDoc(doc(db, targetCol, docId));
     const existing = existingSnap.exists() ? existingSnap.data() : {};
 
     const empSnap = await getDoc(doc(db, 'users', targetEmpId));
@@ -931,9 +947,9 @@ export const api = {
       merged.status = 'half_day';
     }
 
-    await setDoc(doc(db, 'attendance', docId), merged);
+    await setDoc(doc(db, targetCol, docId), merged);
 
-    if (merged.late_minutes > 0 && !existing.late_minutes) {
+    if (user.role !== 'guard' && merged.late_minutes > 0 && !existing.late_minutes) {
       await addDoc(collection(db, 'notifications'), {
         recipient_role: 'hr',
         employee_id: targetEmpId,
@@ -1806,7 +1822,7 @@ export const api = {
 
     const [rawUsers, allAtt] = await Promise.all([
       getAllDocs('users'),
-      getAllDocs('attendance'),
+      getAllDocs('guard_attendance'),
     ]);
     const employees = rawUsers
       .filter((u) => u.role === 'employee')

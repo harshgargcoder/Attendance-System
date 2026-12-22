@@ -42,15 +42,21 @@ service cloud.firestore {
       allow delete: if isHR();
     }
 
-    // Attendance records: doc ID is "{employeeId}_{YYYY-MM-DD}"
+    // Attendance records: doc ID is "{employeeId}_{YYYY-MM-DD}" (Employee self-punch & HR sheet)
     match /attendance/{docId} {
       allow read: if isHR()
         || isGuard()
         || (isSignedIn() && resource.data.employee_id == request.auth.uid)
         || (isSignedIn() && isTeamLeaderOf(resource.data.employee_id));
       allow create, update: if isHR()
-        || isGuard()
         || (isSignedIn() && request.resource.data.employee_id == request.auth.uid);
+      allow delete: if isHR();
+    }
+
+    // Separate Security Guard attendance sheet — visible ONLY to Guard & HR (NEVER to employees)
+    match /guard_attendance/{docId} {
+      allow read: if isHR() || isGuard();
+      allow create, update: if isHR() || isGuard();
       allow delete: if isHR();
     }
 

@@ -1290,6 +1290,32 @@ export default function AttendanceView({
                                     By {emp.today_marked_by_role.toUpperCase()}
                                   </span>
                                 )}
+                                {(emp.guard_entry_time || emp.guard_exit_time || emp.guard_gate_pass_out) && (() => {
+                                  const inMatch =
+                                    !emp.guard_entry_time ||
+                                    emp.guard_entry_time === emp.today_entry_time;
+                                  const outMatch =
+                                    !emp.guard_exit_time ||
+                                    emp.guard_exit_time === emp.today_exit_time;
+                                  const matched = inMatch && outMatch;
+                                  return (
+                                    <span
+                                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold ${
+                                        matched
+                                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                          : 'bg-amber-50 text-amber-800 border border-amber-300'
+                                      }`}
+                                      title="Security Guard Sheet (visible only to HR)"
+                                    >
+                                      <Shield className="w-3 h-3" />
+                                      Guard: {emp.guard_entry_time || '—'}–{emp.guard_exit_time || '—'}
+                                      {emp.guard_gate_pass_out
+                                        ? ` · GP ${emp.guard_gate_pass_out}–${emp.guard_gate_pass_in || '—'}`
+                                        : ''}
+                                      <span>{matched ? ' ✓ Match' : ' ⚠ Diff'}</span>
+                                    </span>
+                                  );
+                                })()}
                               </div>
                             </div>
                           </td>

@@ -445,7 +445,7 @@ export default function EmployeeManagementView() {
       const createdCount = res.createdCount ?? res.created ?? 0;
       const errCount = res.errors?.length ?? res.skipped ?? 0;
       setMessage(`Bulk upload complete: ${createdCount} created, ${errCount} failed/skipped.`);
-      setActiveTab('directory');
+      setActiveTab('directory');  
       await loadEmployees();
     } catch (err) {
       setError(err.message);
