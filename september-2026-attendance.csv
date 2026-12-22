@@ -1,0 +1,631 @@
+employeeCode,date,status,entryTime,exitTime,gatePassOut,gatePassIn,gatePassReason,overtimeFrom,overtimeTo,note
+YYF-101,2026-09-01,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-01,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-01,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-01,present,09:07,17:30,,,,,,Regular shift
+YYF-204,2026-09-01,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-01,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-01,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-01,present,09:07,17:30,,,,,,Regular shift
+YYF-208,2026-09-01,absent,,,,,,,,Absent
+YYF-209,2026-09-01,leave,,,,,,,,Approved leave
+YYF-210,2026-09-01,present,09:07,17:30,,,,,,Regular shift
+YYF-211,2026-09-01,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-01,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-01,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-01,present,09:07,17:30,,,,,,Regular shift
+YYF-215,2026-09-01,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-01,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-01,present,09:07,17:30,,,,,,Regular shift
+YYF-218,2026-09-01,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-01,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-01,half_day,09:10,13:20,,,,,,Half day
+YYF-101,2026-09-02,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-02,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-02,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-02,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-02,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-02,present,09:07,17:30,,,,,,Regular shift
+YYF-206,2026-09-02,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-02,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-02,half_day,09:10,13:20,,,,,,Half day
+YYF-209,2026-09-02,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-210,2026-09-02,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-211,2026-09-02,half_day,09:10,13:20,,,,,,Half day
+YYF-212,2026-09-02,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-02,present,09:07,17:30,,,,,,Regular shift
+YYF-214,2026-09-02,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-02,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-02,present,09:07,17:30,,,,,,Regular shift
+YYF-217,2026-09-02,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-02,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-02,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-02,present,09:07,17:30,,,,,,Regular shift
+YYF-101,2026-09-03,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-03,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-03,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-03,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-03,present,09:07,17:30,,,,,,Regular shift
+YYF-205,2026-09-03,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-03,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-03,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-03,present,09:07,17:30,,,,,,Regular shift
+YYF-209,2026-09-03,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-03,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-03,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-03,present,09:07,17:30,,,,,,Regular shift
+YYF-213,2026-09-03,absent,,,,,,,,Absent
+YYF-214,2026-09-03,leave,,,,,,,,Approved leave
+YYF-215,2026-09-03,present,09:07,17:30,,,,,,Regular shift
+YYF-216,2026-09-03,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-03,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-03,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-03,present,09:07,17:30,,,,,,Regular shift
+YYF-220,2026-09-03,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-04,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-04,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-04,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-04,present,09:07,17:30,,,,,,Regular shift
+YYF-204,2026-09-04,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-04,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-04,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-04,present,09:07,17:30,,,,,,Regular shift
+YYF-208,2026-09-04,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-04,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-04,present,09:07,17:30,,,,,,Regular shift
+YYF-211,2026-09-04,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-04,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-04,half_day,09:10,13:20,,,,,,Half day
+YYF-214,2026-09-04,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-215,2026-09-04,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-216,2026-09-04,half_day,09:10,13:20,,,,,,Half day
+YYF-217,2026-09-04,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-04,present,09:07,17:30,,,,,,Regular shift
+YYF-219,2026-09-04,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-04,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-05,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-05,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-05,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-05,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-204,2026-09-05,half_day,09:10,13:20,,,,,,Half day
+YYF-205,2026-09-05,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-05,present,09:07,17:30,,,,,,Regular shift
+YYF-207,2026-09-05,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-05,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-05,present,09:07,17:30,,,,,,Regular shift
+YYF-210,2026-09-05,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-05,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-05,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-05,present,09:07,17:30,,,,,,Regular shift
+YYF-214,2026-09-05,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-05,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-05,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-05,present,09:07,17:30,,,,,,Regular shift
+YYF-218,2026-09-05,absent,,,,,,,,Absent
+YYF-219,2026-09-05,leave,,,,,,,,Approved leave
+YYF-220,2026-09-05,present,09:07,17:30,,,,,,Regular shift
+YYF-101,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-201,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-202,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-203,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-204,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-205,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-206,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-207,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-208,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-209,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-210,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-211,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-212,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-213,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-214,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-215,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-216,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-217,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-218,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-219,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-220,2026-09-06,weekoff,,,,,,,,Sunday week off
+YYF-101,2026-09-07,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-07,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-07,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-07,present,09:07,17:30,,,,,,Regular shift
+YYF-204,2026-09-07,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-07,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-07,half_day,09:10,13:20,,,,,,Half day
+YYF-207,2026-09-07,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-208,2026-09-07,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-209,2026-09-07,half_day,09:10,13:20,,,,,,Half day
+YYF-210,2026-09-07,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-07,present,09:07,17:30,,,,,,Regular shift
+YYF-212,2026-09-07,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-07,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-07,present,09:07,17:30,,,,,,Regular shift
+YYF-215,2026-09-07,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-07,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-07,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-07,present,09:07,17:30,,,,,,Regular shift
+YYF-219,2026-09-07,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-07,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-08,present,09:00,19:00,,,,17:30,19:00,Overtime 1.5h
+YYF-201,2026-09-08,present,09:00,19:00,,,,17:30,19:00,Overtime 1.5h
+YYF-202,2026-09-08,present,09:00,19:00,,,,17:30,19:00,Overtime 1.5h
+YYF-203,2026-09-08,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-08,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-08,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-08,present,09:07,17:30,,,,,,Regular shift
+YYF-207,2026-09-08,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-08,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-08,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-08,present,09:07,17:30,,,,,,Regular shift
+YYF-211,2026-09-08,absent,,,,,,,,Absent
+YYF-212,2026-09-08,leave,,,,,,,,Approved leave
+YYF-213,2026-09-08,present,09:07,17:30,,,,,,Regular shift
+YYF-214,2026-09-08,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-08,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-08,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-08,present,09:07,17:30,,,,,,Regular shift
+YYF-218,2026-09-08,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-08,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-08,present,09:07,17:30,,,,,,Regular shift
+YYF-101,2026-09-09,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-09,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-09,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-09,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-09,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-09,present,09:07,17:30,,,,,,Regular shift
+YYF-206,2026-09-09,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-09,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-09,present,09:07,17:30,,,,,,Regular shift
+YYF-209,2026-09-09,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-09,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-09,half_day,09:10,13:20,,,,,,Half day
+YYF-212,2026-09-09,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-213,2026-09-09,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-214,2026-09-09,half_day,09:10,13:20,,,,,,Half day
+YYF-215,2026-09-09,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-09,present,09:07,17:30,,,,,,Regular shift
+YYF-217,2026-09-09,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-09,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-09,present,09:07,17:30,,,,,,Regular shift
+YYF-220,2026-09-09,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-10,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-10,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-10,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-10,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-10,present,09:07,17:30,,,,,,Regular shift
+YYF-205,2026-09-10,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-10,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-10,present,09:07,17:30,,,,,,Regular shift
+YYF-208,2026-09-10,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-10,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-10,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-10,present,09:07,17:30,,,,,,Regular shift
+YYF-212,2026-09-10,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-10,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-10,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-10,present,09:07,17:30,,,,,,Regular shift
+YYF-216,2026-09-10,absent,,,,,,,,Absent
+YYF-217,2026-09-10,leave,,,,,,,,Approved leave
+YYF-218,2026-09-10,present,09:07,17:30,,,,,,Regular shift
+YYF-219,2026-09-10,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-10,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-11,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-11,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-11,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-11,present,09:07,17:30,,,,,,Regular shift
+YYF-204,2026-09-11,absent,,,,,,,,Absent
+YYF-205,2026-09-11,leave,,,,,,,,Approved leave
+YYF-206,2026-09-11,present,09:07,17:30,,,,,,Regular shift
+YYF-207,2026-09-11,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-11,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-11,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-11,present,09:07,17:30,,,,,,Regular shift
+YYF-211,2026-09-11,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-11,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-11,present,09:07,17:30,,,,,,Regular shift
+YYF-214,2026-09-11,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-11,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-11,half_day,09:10,13:20,,,,,,Half day
+YYF-217,2026-09-11,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-218,2026-09-11,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-219,2026-09-11,half_day,09:10,13:20,,,,,,Half day
+YYF-220,2026-09-11,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-12,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-12,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-12,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-12,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-12,half_day,09:10,13:20,,,,,,Half day
+YYF-205,2026-09-12,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-206,2026-09-12,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-207,2026-09-12,half_day,09:10,13:20,,,,,,Half day
+YYF-208,2026-09-12,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-12,present,09:07,17:30,,,,,,Regular shift
+YYF-210,2026-09-12,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-12,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-12,present,09:07,17:30,,,,,,Regular shift
+YYF-213,2026-09-12,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-12,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-12,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-12,present,09:07,17:30,,,,,,Regular shift
+YYF-217,2026-09-12,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-12,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-12,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-12,present,09:07,17:30,,,,,,Regular shift
+YYF-101,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-201,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-202,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-203,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-204,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-205,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-206,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-207,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-208,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-209,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-210,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-211,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-212,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-213,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-214,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-215,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-216,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-217,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-218,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-219,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-220,2026-09-13,weekoff,,,,,,,,Sunday week off
+YYF-101,2026-09-14,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-14,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-14,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-14,present,09:07,17:30,,,,,,Regular shift
+YYF-204,2026-09-14,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-14,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-14,present,09:07,17:30,,,,,,Regular shift
+YYF-207,2026-09-14,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-14,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-14,half_day,09:10,13:20,,,,,,Half day
+YYF-210,2026-09-14,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-211,2026-09-14,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-212,2026-09-14,half_day,09:10,13:20,,,,,,Half day
+YYF-213,2026-09-14,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-14,present,09:07,17:30,,,,,,Regular shift
+YYF-215,2026-09-14,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-14,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-14,present,09:07,17:30,,,,,,Regular shift
+YYF-218,2026-09-14,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-14,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-14,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-15,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-15,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-15,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-15,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-15,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-15,present,09:07,17:30,,,,,,Regular shift
+YYF-206,2026-09-15,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-15,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-15,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-15,present,09:07,17:30,,,,,,Regular shift
+YYF-210,2026-09-15,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-15,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-15,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-15,present,09:07,17:30,,,,,,Regular shift
+YYF-214,2026-09-15,absent,,,,,,,,Absent
+YYF-215,2026-09-15,leave,,,,,,,,Approved leave
+YYF-216,2026-09-15,present,09:07,17:30,,,,,,Regular shift
+YYF-217,2026-09-15,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-15,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-15,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-15,present,09:07,17:30,,,,,,Regular shift
+YYF-101,2026-09-16,present,09:00,19:00,,,,17:30,19:00,Overtime 1.5h
+YYF-201,2026-09-16,present,09:00,19:00,,,,17:30,19:00,Overtime 1.5h
+YYF-202,2026-09-16,present,09:00,19:00,,,,17:30,19:00,Overtime 1.5h
+YYF-203,2026-09-16,leave,,,,,,,,Approved leave
+YYF-204,2026-09-16,present,09:07,17:30,,,,,,Regular shift
+YYF-205,2026-09-16,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-16,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-16,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-16,present,09:07,17:30,,,,,,Regular shift
+YYF-209,2026-09-16,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-16,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-16,present,09:07,17:30,,,,,,Regular shift
+YYF-212,2026-09-16,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-16,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-16,half_day,09:10,13:20,,,,,,Half day
+YYF-215,2026-09-16,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-216,2026-09-16,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-217,2026-09-16,half_day,09:10,13:20,,,,,,Half day
+YYF-218,2026-09-16,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-16,present,09:07,17:30,,,,,,Regular shift
+YYF-220,2026-09-16,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-17,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-17,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-17,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-17,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-204,2026-09-17,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-205,2026-09-17,half_day,09:10,13:20,,,,,,Half day
+YYF-206,2026-09-17,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-17,present,09:07,17:30,,,,,,Regular shift
+YYF-208,2026-09-17,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-17,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-17,present,09:07,17:30,,,,,,Regular shift
+YYF-211,2026-09-17,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-17,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-17,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-17,present,09:07,17:30,,,,,,Regular shift
+YYF-215,2026-09-17,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-17,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-17,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-17,present,09:07,17:30,,,,,,Regular shift
+YYF-219,2026-09-17,absent,,,,,,,,Absent
+YYF-220,2026-09-17,leave,,,,,,,,Approved leave
+YYF-101,2026-09-18,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-18,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-18,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-18,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-18,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-18,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-18,present,09:07,17:30,,,,,,Regular shift
+YYF-207,2026-09-18,absent,,,,,,,,Absent
+YYF-208,2026-09-18,leave,,,,,,,,Approved leave
+YYF-209,2026-09-18,present,09:07,17:30,,,,,,Regular shift
+YYF-210,2026-09-18,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-18,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-18,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-18,present,09:07,17:30,,,,,,Regular shift
+YYF-214,2026-09-18,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-18,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-18,present,09:07,17:30,,,,,,Regular shift
+YYF-217,2026-09-18,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-18,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-18,half_day,09:10,13:20,,,,,,Half day
+YYF-220,2026-09-18,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-101,2026-09-19,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-19,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-19,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-19,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-19,present,09:07,17:30,,,,,,Regular shift
+YYF-205,2026-09-19,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-19,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-19,half_day,09:10,13:20,,,,,,Half day
+YYF-208,2026-09-19,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-209,2026-09-19,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-210,2026-09-19,half_day,09:10,13:20,,,,,,Half day
+YYF-211,2026-09-19,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-19,present,09:07,17:30,,,,,,Regular shift
+YYF-213,2026-09-19,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-19,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-19,present,09:07,17:30,,,,,,Regular shift
+YYF-216,2026-09-19,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-19,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-19,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-19,present,09:07,17:30,,,,,,Regular shift
+YYF-220,2026-09-19,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-201,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-202,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-203,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-204,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-205,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-206,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-207,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-208,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-209,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-210,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-211,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-212,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-213,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-214,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-215,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-216,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-217,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-218,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-219,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-220,2026-09-20,weekoff,,,,,,,,Sunday week off
+YYF-101,2026-09-21,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-21,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-21,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-21,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-21,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-21,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-21,present,09:07,17:30,,,,,,Regular shift
+YYF-207,2026-09-21,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-21,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-21,present,09:07,17:30,,,,,,Regular shift
+YYF-210,2026-09-21,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-21,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-21,half_day,09:10,13:20,,,,,,Half day
+YYF-213,2026-09-21,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-214,2026-09-21,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-215,2026-09-21,half_day,09:10,13:20,,,,,,Half day
+YYF-216,2026-09-21,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-21,present,09:07,17:30,,,,,,Regular shift
+YYF-218,2026-09-21,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-21,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-21,present,09:07,17:30,,,,,,Regular shift
+YYF-101,2026-09-22,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-22,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-22,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-22,half_day,09:10,13:20,,,,,,Half day
+YYF-204,2026-09-22,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-22,present,09:07,17:30,,,,,,Regular shift
+YYF-206,2026-09-22,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-22,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-22,present,09:07,17:30,,,,,,Regular shift
+YYF-209,2026-09-22,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-22,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-22,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-22,present,09:07,17:30,,,,,,Regular shift
+YYF-213,2026-09-22,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-22,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-22,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-22,present,09:07,17:30,,,,,,Regular shift
+YYF-217,2026-09-22,absent,,,,,,,,Absent
+YYF-218,2026-09-22,leave,,,,,,,,Approved leave
+YYF-219,2026-09-22,present,09:07,17:30,,,,,,Regular shift
+YYF-220,2026-09-22,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-23,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-23,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-23,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-23,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-23,present,09:07,17:30,,,,,,Regular shift
+YYF-205,2026-09-23,absent,,,,,,,,Absent
+YYF-206,2026-09-23,leave,,,,,,,,Approved leave
+YYF-207,2026-09-23,present,09:07,17:30,,,,,,Regular shift
+YYF-208,2026-09-23,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-23,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-23,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-23,present,09:07,17:30,,,,,,Regular shift
+YYF-212,2026-09-23,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-23,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-23,present,09:07,17:30,,,,,,Regular shift
+YYF-215,2026-09-23,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-23,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-23,half_day,09:10,13:20,,,,,,Half day
+YYF-218,2026-09-23,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-219,2026-09-23,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-220,2026-09-23,half_day,09:10,13:20,,,,,,Half day
+YYF-101,2026-09-24,present,09:00,19:00,,,,17:30,19:00,Overtime 1.5h
+YYF-201,2026-09-24,present,09:00,19:00,,,,17:30,19:00,Overtime 1.5h
+YYF-202,2026-09-24,present,09:00,19:00,,,,17:30,19:00,Overtime 1.5h
+YYF-203,2026-09-24,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-24,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-24,half_day,09:10,13:20,,,,,,Half day
+YYF-206,2026-09-24,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-207,2026-09-24,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-208,2026-09-24,half_day,09:10,13:20,,,,,,Half day
+YYF-209,2026-09-24,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-24,present,09:07,17:30,,,,,,Regular shift
+YYF-211,2026-09-24,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-24,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-24,present,09:07,17:30,,,,,,Regular shift
+YYF-214,2026-09-24,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-24,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-24,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-24,present,09:07,17:30,,,,,,Regular shift
+YYF-218,2026-09-24,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-24,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-24,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-25,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-25,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-25,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-25,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-25,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-25,present,09:07,17:30,,,,,,Regular shift
+YYF-206,2026-09-25,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-25,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-25,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-25,present,09:07,17:30,,,,,,Regular shift
+YYF-210,2026-09-25,absent,,,,,,,,Absent
+YYF-211,2026-09-25,leave,,,,,,,,Approved leave
+YYF-212,2026-09-25,present,09:07,17:30,,,,,,Regular shift
+YYF-213,2026-09-25,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-25,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-25,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-25,present,09:07,17:30,,,,,,Regular shift
+YYF-217,2026-09-25,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-25,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-25,present,09:07,17:30,,,,,,Regular shift
+YYF-220,2026-09-25,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-26,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-26,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-26,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-26,present,09:00,17:30,,,,,,Regular shift
+YYF-204,2026-09-26,present,09:07,17:30,,,,,,Regular shift
+YYF-205,2026-09-26,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-26,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-26,present,09:07,17:30,,,,,,Regular shift
+YYF-208,2026-09-26,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-26,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-26,half_day,09:10,13:20,,,,,,Half day
+YYF-211,2026-09-26,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-212,2026-09-26,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-213,2026-09-26,half_day,09:10,13:20,,,,,,Half day
+YYF-214,2026-09-26,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-26,present,09:07,17:30,,,,,,Regular shift
+YYF-216,2026-09-26,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-26,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-26,present,09:07,17:30,,,,,,Regular shift
+YYF-219,2026-09-26,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-26,present,09:00,17:30,,,,,,Regular shift
+YYF-101,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-201,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-202,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-203,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-204,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-205,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-206,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-207,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-208,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-209,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-210,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-211,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-212,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-213,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-214,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-215,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-216,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-217,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-218,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-219,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-220,2026-09-27,weekoff,,,,,,,,Sunday week off
+YYF-101,2026-09-28,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-28,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-28,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-28,absent,,,,,,,,Absent
+YYF-204,2026-09-28,leave,,,,,,,,Approved leave
+YYF-205,2026-09-28,present,09:07,17:30,,,,,,Regular shift
+YYF-206,2026-09-28,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-28,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-28,present,09:00,17:30,,,,,,Regular shift
+YYF-209,2026-09-28,present,09:07,17:30,,,,,,Regular shift
+YYF-210,2026-09-28,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-28,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-28,present,09:07,17:30,,,,,,Regular shift
+YYF-213,2026-09-28,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-28,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-28,half_day,09:10,13:20,,,,,,Half day
+YYF-216,2026-09-28,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-217,2026-09-28,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-218,2026-09-28,half_day,09:10,13:20,,,,,,Half day
+YYF-219,2026-09-28,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-28,present,09:07,17:30,,,,,,Regular shift
+YYF-101,2026-09-29,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-29,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-29,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-29,half_day,09:10,13:20,,,,,,Half day
+YYF-204,2026-09-29,present,09:00,17:30,14:00,15:00,Personal work,,,Gate pass 1h
+YYF-205,2026-09-29,present,09:05,18:30,,,,17:30,18:30,1h overtime
+YYF-206,2026-09-29,half_day,09:10,13:20,,,,,,Half day
+YYF-207,2026-09-29,present,09:00,17:30,,,,,,Regular shift
+YYF-208,2026-09-29,present,09:07,17:30,,,,,,Regular shift
+YYF-209,2026-09-29,present,09:00,17:30,,,,,,Regular shift
+YYF-210,2026-09-29,present,09:00,17:30,,,,,,Regular shift
+YYF-211,2026-09-29,present,09:07,17:30,,,,,,Regular shift
+YYF-212,2026-09-29,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-29,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-29,present,09:00,17:30,,,,,,Regular shift
+YYF-215,2026-09-29,present,09:07,17:30,,,,,,Regular shift
+YYF-216,2026-09-29,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-29,present,09:00,17:30,,,,,,Regular shift
+YYF-218,2026-09-29,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-29,present,09:07,17:30,,,,,,Regular shift
+YYF-220,2026-09-29,absent,,,,,,,,Absent
+YYF-101,2026-09-30,present,09:00,17:30,,,,,,On time
+YYF-201,2026-09-30,present,09:00,17:30,,,,,,On time
+YYF-202,2026-09-30,present,09:00,17:30,,,,,,On time
+YYF-203,2026-09-30,present,09:07,17:30,,,,,,Regular shift
+YYF-204,2026-09-30,present,09:00,17:30,,,,,,Regular shift
+YYF-205,2026-09-30,present,09:00,17:30,,,,,,Regular shift
+YYF-206,2026-09-30,present,09:00,17:30,,,,,,Regular shift
+YYF-207,2026-09-30,present,09:07,17:30,,,,,,Regular shift
+YYF-208,2026-09-30,absent,,,,,,,,Absent
+YYF-209,2026-09-30,leave,,,,,,,,Approved leave
+YYF-210,2026-09-30,present,09:07,17:30,,,,,,Regular shift
+YYF-211,2026-09-30,present,09:00,17:30,,,,,,Regular shift
+YYF-212,2026-09-30,present,09:00,17:30,,,,,,Regular shift
+YYF-213,2026-09-30,present,09:00,17:30,,,,,,Regular shift
+YYF-214,2026-09-30,present,09:07,17:30,,,,,,Regular shift
+YYF-215,2026-09-30,present,09:00,17:30,,,,,,Regular shift
+YYF-216,2026-09-30,present,09:00,17:30,,,,,,Regular shift
+YYF-217,2026-09-30,present,09:07,17:30,,,,,,Regular shift
+YYF-218,2026-09-30,present,09:00,17:30,,,,,,Regular shift
+YYF-219,2026-09-30,present,09:00,17:30,,,,,,Regular shift
+YYF-220,2026-09-30,half_day,09:10,13:20,,,,,,Half day

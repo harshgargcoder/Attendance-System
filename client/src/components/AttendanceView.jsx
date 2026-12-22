@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
+import * as XLSX from 'xlsx';
 import {
   Check,
   X,
@@ -12,6 +13,8 @@ import {
   DoorOpen,
   UserPlus,
   Download,
+  Upload,
+  FileText,
   Users,
   CheckCircle2,
   XCircle,
@@ -19,6 +22,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { api, subscribeRealtimeEvents } from '../api';
+import { shareOrDownloadFile, exportPdfTable } from '../utils/exportFile';
 import EmployeeDetailPanel from './EmployeeDetailPanel';
 import AttendanceCalendar from './AttendanceCalendar';
 import Pagination from './Pagination';
@@ -81,6 +85,13 @@ export default function AttendanceView({
   const [selectedIds, setSelectedIds] = useState([]);
   const [hrPageSize, setHrPageSize] = useState(10);
   const [nowTick, setNowTick] = useState(() => Date.now());
+
+  // Bulk Attendance Excel / CSV Import modal state
+  const [showImportModal, setShowImportModal] = useState(false);
+  const [importRows, setImportRows] = useState([]);
+  const [importFileName, setImportFileName] = useState('');
+  const [importingAtt, setImportingAtt] = useState(false);
+  const [importErr, setImportErr] = useState('');
 
   useEffect(() => {
     const t = setInterval(() => setNowTick(Date.now()), 30000);
@@ -610,11 +621,153 @@ export default function AttendanceView({
       setStatusFilter('all');
     };
 
-    const handleExport = async () => {
+    const handleExportExcel = async () => {
       try {
         await api.downloadExportCsv(selectedDate.slice(0, 7), deptFilter);
       } catch (err) {
         setError(err.message);
+      }
+    };
+
+    const handleExportPdf = async () => {
+      try {
+        const month = selectedDate.slice(0, 7);
+        const report = await api.getMonthlyHRReport(month, deptFilter);
+        const dayCols = (report.dayMeta || report.dayHeaders.map((d) => ({ day: d, weekday: '' }))).map(
+          (meta) => (meta.weekday ? `${meta.day}` : String(meta.day))
+        );
+        const columns = ['Code', 'Name', 'Dept', ...dayCols, 'Work', 'Abs', 'OT'];
+        const firstDayCol = 3;
+        const statusColumns = dayCols.map((_, idx) => firstDayCol + idx);
+        const rows = (report.rows || []).map((r) => [
+          r.employee_code || '',
+          r.name || '',
+          r.department || '',
+          ...(r.days || []),
+          r.workingDays ?? 0,
+          r.absentDays ?? 0,
+          r.otHours ?? 0,
+        ]);
+        await exportPdfTable({
+          title: `HRAMS Monthly Attendance (${report.month})`,
+          subtitle: `Department: ${deptFilter === 'all' ? 'All Departments' : deptFilter} · P=Present, HD=Half Day, A=Absent, L=Leave, H=Holiday, W=Week Off`,
+          columns,
+          rows,
+          statusColumns,
+          filename: `attendance-${report.month}${deptFilter !== 'all' ? `-${deptFilter}` : ''}.pdf`,
+        });
+      } catch (err) {
+        setError(err.message);
+      }
+    };
+
+    const normalizeExcelDate = (val) => {
+      if (!val && val !== 0) return '';
+      if (typeof val === 'number') {
+        const utcDays = Math.floor(val - 25569);
+        const d = new Date(utcDays * 86400 * 1000);
+        return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+      }
+      const s = String(val).trim();
+      if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+      const dmy = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(s);
+      if (dmy) {
+        return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+      }
+      return s.slice(0, 10);
+    };
+
+    const normalizeExcelTime = (val) => {
+      if (val === undefined || val === null || val === '') return '';
+      if (typeof val === 'number') {
+        const totalMins = Math.round(val * 24 * 60);
+        const hh = Math.floor(totalMins / 60) % 24;
+        const mm = totalMins % 60;
+        return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+      }
+      const s = String(val).trim();
+      const m = /^(\d{1,2}):(\d{2})/.exec(s);
+      return m ? `${m[1].padStart(2, '0')}:${m[2]}` : s.slice(0, 5);
+    };
+
+    const handleAttendanceFileChange = async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      setImportErr('');
+      setImportFileName(file.name);
+      try {
+        const buf = await file.arrayBuffer();
+        const wb = XLSX.read(buf, { type: 'array' });
+        const ws = wb.Sheets[wb.SheetNames[0]];
+        const raw = XLSX.utils.sheet_to_json(ws, { defval: '' });
+        const parsed = raw
+          .map((r) => {
+            const get = (keys) => {
+              for (const k of Object.keys(r)) {
+                const norm = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+                if (keys.includes(norm)) return r[k];
+              }
+              return '';
+            };
+            return {
+              employeeCode: String(get(['employeecode', 'empcode', 'code', 'id', 'empid']) || '').trim(),
+              email: String(get(['email', 'empemail']) || '').trim(),
+              date: normalizeExcelDate(get(['date', 'attendancedate'])),
+              status: String(get(['status', 'attendancestatus']) || 'present').trim(),
+              entryTime: normalizeExcelTime(get(['entrytime', 'punchin', 'in', 'checkin'])),
+              exitTime: normalizeExcelTime(get(['exittime', 'punchout', 'out', 'checkout'])),
+              gatePassOut: normalizeExcelTime(get(['gatepassout', 'gpout'])),
+              gatePassIn: normalizeExcelTime(get(['gatepassin', 'gpin'])),
+              gatePassReason: String(get(['gatepassreason', 'gpreason']) || '').trim(),
+              overtimeFrom: normalizeExcelTime(get(['overtimefrom', 'otfrom'])),
+              overtimeTo: normalizeExcelTime(get(['overtimeto', 'otto'])),
+              note: String(get(['note', 'remarks']) || '').trim(),
+            };
+          })
+          .filter((r) => (r.employeeCode || r.email) && r.date);
+        if (parsed.length === 0) {
+          setImportErr(
+            'No valid attendance rows found. Check column headers (employeeCode, date, status, entryTime, exitTime).'
+          );
+        }
+        setImportRows(parsed);
+      } catch (err) {
+        setImportErr(err.message || 'Failed to parse file');
+        setImportRows([]);
+      }
+    };
+
+    const handleDownloadAttendanceTemplate = async () => {
+      const sample = [
+        'employeeCode,date,status,entryTime,exitTime,gatePassOut,gatePassIn,gatePassReason,overtimeFrom,overtimeTo,note',
+        `YY-101,${selectedDate},present,09:00,17:30,,,,,,On time`,
+        `YY-102,${selectedDate},half_day,09:15,13:30,,,,,,Half day`,
+        `YY-103,${selectedDate},absent,,,,,,,,Absent`,
+      ].join('\r\n');
+      const blob = new Blob([sample], { type: 'text/csv;charset=utf-8;' });
+      await shareOrDownloadFile(blob, 'attendance-import-template.csv', 'Attendance Import Template');
+    };
+
+    const handleConfirmImportAttendance = async () => {
+      if (importRows.length === 0 || importingAtt) return;
+      setImportingAtt(true);
+      setImportErr('');
+      setMessage('');
+      try {
+        const res = await api.importAttendanceRows(importRows);
+        setMessage(
+          `Attendance import complete: ${res.imported} imported, ${res.skipped} skipped.${
+            res.errors?.length ? ` (${res.errors[0]})` : ''
+          }`
+        );
+        setShowImportModal(false);
+        setImportRows([]);
+        setImportFileName('');
+        await loadData();
+      } catch (err) {
+        setImportErr(err.message || 'Import failed');
+      } finally {
+        setImportingAtt(false);
       }
     };
 
@@ -650,11 +803,32 @@ export default function AttendanceView({
             </button>
             <button
               type="button"
-              onClick={handleExport}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition"
+              onClick={() => {
+                setImportErr('');
+                setShowImportModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-sm transition"
             >
-              <Download className="w-4 h-4 text-indigo-600" />
-              Export
+              <Upload className="w-4 h-4" />
+              Import Excel/CSV
+            </button>
+            <button
+              type="button"
+              onClick={handleExportExcel}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-emerald-50 hover:border-emerald-200 text-slate-700 hover:text-emerald-800 text-xs font-semibold shadow-sm transition"
+              title="Export color-coded Excel (.xlsx)"
+            >
+              <Download className="w-4 h-4 text-emerald-600" />
+              Export Excel
+            </button>
+            <button
+              type="button"
+              onClick={handleExportPdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-slate-200 hover:bg-indigo-50 hover:border-indigo-200 text-slate-700 hover:text-indigo-800 text-xs font-semibold shadow-sm transition"
+              title="Export color-coded PDF (.pdf)"
+            >
+              <FileText className="w-4 h-4 text-indigo-600" />
+              Export PDF
             </button>
           </div>
         </div>
@@ -1609,6 +1783,117 @@ export default function AttendanceView({
             </div>
           );
         })()}
+
+        {/* Bulk Attendance Import Modal (.csv / .xlsx) */}
+        {showImportModal && (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setShowImportModal(false)}
+          >
+            <div
+              className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-2xl overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Import Attendance (.csv / .xlsx)</h3>
+                  <p className="text-xs text-slate-500">
+                    Upload attendance records for multiple employees and multiple dates at once.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <div className="text-xs text-slate-600">
+                    Required columns: <strong>employeeCode</strong>, <strong>date</strong> (YYYY-MM-DD),{' '}
+                    <strong>status</strong> (present / half_day / absent / holiday / weekoff / leave)
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDownloadAttendanceTemplate}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    Sample CSV
+                  </button>
+                </div>
+
+                <div>
+                  <input
+                    type="file"
+                    accept=".csv,.xlsx,.xls"
+                    onChange={handleAttendanceFileChange}
+                    className="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
+                  />
+                  {importFileName && (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Selected: <strong>{importFileName}</strong> ({importRows.length} rows parsed)
+                    </p>
+                  )}
+                </div>
+
+                {importErr && (
+                  <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 font-medium">
+                    {importErr}
+                  </div>
+                )}
+
+                {importRows.length > 0 && (
+                  <div className="border border-slate-200 rounded-xl overflow-hidden max-h-56 overflow-y-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-600 sticky top-0">
+                        <tr>
+                          <th className="py-2 px-3">Code</th>
+                          <th className="py-2 px-3">Date</th>
+                          <th className="py-2 px-3">Status</th>
+                          <th className="py-2 px-3">Punch In</th>
+                          <th className="py-2 px-3">Punch Out</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {importRows.slice(0, 15).map((r, idx) => (
+                          <tr key={idx}>
+                            <td className="py-1.5 px-3 font-semibold">{r.employeeCode || r.email}</td>
+                            <td className="py-1.5 px-3">{r.date}</td>
+                            <td className="py-1.5 px-3 capitalize">{r.status}</td>
+                            <td className="py-1.5 px-3">{r.entryTime || '—'}</td>
+                            <td className="py-1.5 px-3">{r.exitTime || '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={importRows.length === 0 || importingAtt}
+                  onClick={handleConfirmImportAttendance}
+                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold disabled:opacity-50"
+                >
+                  {importingAtt ? 'Importing...' : `Import ${importRows.length} Records`}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

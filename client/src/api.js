@@ -52,8 +52,8 @@ import {
   getMonthlyHRReport,
   getMyPayroll,
 } from './services/firebaseAnalytics';
-import * as XLSX from 'xlsx';
-import { shareOrDownloadFile } from './utils/exportFile';
+import XLSXStyle from 'xlsx-js-style';
+import { getAttendanceStatusStyle, shareOrDownloadFile } from './utils/exportFile';
 import { getGoogleIndianHolidays } from './services/indianHolidays';
 
 // Backwards-compatible helpers (no-ops / Firebase-backed)
@@ -143,6 +143,51 @@ async function seedDemoUsersIfNeeded() {
   } catch {
     // Ignore if already exists in Auth
   }
+
+  try {
+    const guardUid = await createAuthUserWithSecondary('guard@company.com', 'guard123');
+    const guardDoc = {
+      name: 'Main Gate Security',
+      email: 'guard@company.com',
+      role: 'guard',
+      employee_code: 'YYF-301',
+      department: 'Security',
+      designation: 'Security Guard',
+      phone: '',
+      shift_name: 'General (09:00 - 17:30)',
+      employment_status: 'active',
+      category: 'S',
+      salary: 0,
+      nationality: 'Indian',
+      created_at: new Date().toISOString(),
+    };
+    await setDoc(doc(db, 'users', guardUid), guardDoc);
+    await syncEmployeeDirectoryEntry({ id: guardUid, ...guardDoc });
+  } catch {
+    // Ignore if already exists in Auth
+  }
+}
+
+async function createAndSignInGuardDemoUser() {
+  const cred = await createUserWithEmailAndPassword(auth, 'guard@company.com', 'guard123');
+  const guardUid = cred.user.uid;
+  const guardDoc = {
+    name: 'Main Gate Security',
+    email: 'guard@company.com',
+    role: 'guard',
+    employee_code: 'YYF-301',
+    department: 'Security',
+    designation: 'Security Guard',
+    phone: '',
+    shift_name: 'General (09:00 - 17:30)',
+    employment_status: 'active',
+    category: 'S',
+    salary: 0,
+    nationality: 'Indian',
+    created_at: new Date().toISOString(),
+  };
+  await setDoc(doc(db, 'users', guardUid), guardDoc);
+  await syncEmployeeDirectoryEntry({ id: guardUid, ...guardDoc });
 }
 
 export const api = {
@@ -156,8 +201,9 @@ export const api = {
       if (dirSnap.exists()) {
         email = dirSnap.data().email;
       } else if (raw.toUpperCase() === 'YY-101') {
-        await seedDemoUsersIfNeeded();
         email = 'emp101@company.com';
+      } else if (raw.toUpperCase() === 'YYF-301') {
+        email = 'guard@company.com';
       } else {
         throw new Error('Employee code not found');
       }
@@ -172,6 +218,12 @@ export const api = {
       ) {
         await seedDemoUsersIfNeeded();
         await signInWithEmailAndPassword(auth, email, password);
+      } else if (email === 'guard@company.com' && password === 'guard123') {
+        try {
+          await createAndSignInGuardDemoUser();
+        } catch (createErr) {
+          throw new Error(createErr?.message || err?.message || 'Unable to sign in as Security Guard');
+        }
       } else {
         throw new Error(err?.message || 'Invalid credentials');
       }
@@ -456,13 +508,13 @@ export const api = {
 
   getEmployees: async (dateParam) => {
     const user = await requireCurrentUser();
-    if (user.role !== 'hr') throw new Error('HR access required');
+    if (user.role !== 'hr' && user.role !== 'guard') throw new Error('HR or Security access required');
     const date = dateParam || formatDateISO();
     const month = date.slice(0, 7);
     const [rawUsers, allAtt, allLeaves] = await Promise.all([
       getAllDocs('users'),
       getAllDocs('attendance'),
-      getAllDocs('leave_requests'),
+      user.role === 'hr' ? getAllDocs('leave_requests') : Promise.resolve([]),
     ]);
     const users = await enrichUsers(rawUsers);
     const employees = users
@@ -798,8 +850,9 @@ export const api = {
 
   markAttendance: async (payload) => {
     const user = await requireCurrentUser();
+    const canMarkOthers = user.role === 'hr' || user.role === 'guard';
     const targetEmpId =
-      user.role === 'hr' && payload.employeeId ? String(payload.employeeId) : user.id;
+      canMarkOthers && payload.employeeId ? String(payload.employeeId) : user.id;
     const date = normalizeDateStr(payload.date || formatDateISO());
     const docId = `${targetEmpId}_${date}`;
     const existingSnap = await getDoc(doc(db, 'attendance', docId));
@@ -1015,6 +1068,106 @@ export const api = {
       await batch.commit();
     }
     return { updated, skipped, date: targetDate };
+  },
+
+  importAttendanceRows: async (rows = []) => {
+    const user = await requireCurrentUser();
+    if (user.role !== 'hr') throw new Error('HR access required');
+    if (!Array.isArray(rows) || rows.length === 0) {
+      throw new Error('No attendance rows to import');
+    }
+
+    const allUsers = await getAllDocs('users');
+    const byCode = new Map();
+    const byEmail = new Map();
+    for (const u of allUsers) {
+      if (u.employee_code) byCode.set(String(u.employee_code).trim().toLowerCase(), u);
+      if (u.email) byEmail.set(String(u.email).trim().toLowerCase(), u);
+    }
+
+    const allowedStatuses = new Set(['present', 'half_day', 'absent', 'holiday', 'weekoff', 'leave']);
+    const shiftCache = new Map();
+    let imported = 0;
+    let skipped = 0;
+    const errors = [];
+
+    // Process in chunks of 400 (Firestore batch limit is 500)
+    for (let i = 0; i < rows.length; i += 400) {
+      const chunk = rows.slice(i, i + 400);
+      const batch = writeBatch(db);
+      let chunkWrites = 0;
+
+      for (const r of chunk) {
+        const codeKey = String(r.employeeCode || r.employee_code || '').trim().toLowerCase();
+        const emailKey = String(r.email || '').trim().toLowerCase();
+        const emp = (codeKey && byCode.get(codeKey)) || (emailKey && byEmail.get(emailKey));
+        const rawDate = String(r.date || '').trim();
+        const date = normalizeDateStr(rawDate);
+
+        if (!emp || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+          skipped += 1;
+          errors.push(
+            !emp
+              ? `Employee not found (${r.employeeCode || r.email || 'blank'})`
+              : `Invalid date (${rawDate}) for ${emp.employee_code || emp.name}`
+          );
+          continue;
+        }
+
+        let shift = shiftCache.get(emp.id);
+        if (!shift) {
+          shift = await resolveShiftForEmployee(emp);
+          shiftCache.set(emp.id, shift);
+        }
+        const rawStatus = String(r.status || 'present').trim().toLowerCase().replace(/\s+/g, '_');
+        const status = allowedStatuses.has(rawStatus) ? rawStatus : 'present';
+        const isSpecial = status === 'holiday' || status === 'weekoff' || status === 'leave';
+
+        const entryTime =
+          status === 'absent' || isSpecial ? null : r.entryTime ? String(r.entryTime).trim().slice(0, 5) : null;
+        const exitTime =
+          status === 'absent' || isSpecial ? null : r.exitTime ? String(r.exitTime).trim().slice(0, 5) : null;
+        const gpOut = r.gatePassOut ? String(r.gatePassOut).trim().slice(0, 5) : null;
+        const gpIn = r.gatePassIn ? String(r.gatePassIn).trim().slice(0, 5) : null;
+        const otFrom = r.overtimeFrom ? String(r.overtimeFrom).trim().slice(0, 5) : null;
+        const otTo = r.overtimeTo ? String(r.overtimeTo).trim().slice(0, 5) : null;
+
+        const docObj = {
+          employee_id: emp.id,
+          date,
+          status,
+          entry_time: entryTime,
+          exit_time: exitTime,
+          gate_pass_out: gpOut,
+          gate_pass_in: gpIn,
+          gate_pass_reason: String(r.gatePassReason || '').trim(),
+          gate_pass_approved_by: String(r.gatePassApprovedBy || (gpOut ? user.name : '')).trim(),
+          overtime_from: otFrom,
+          overtime_to: otTo,
+          note: String(r.note || '').trim(),
+          marked_by: user.id,
+          marked_by_role: 'hr',
+          updated_at: new Date().toISOString(),
+        };
+
+        docObj.late_minutes =
+          status === 'absent' || isSpecial
+            ? 0
+            : calcLateMinutes(entryTime, shift.start_time, shift.grace_minutes);
+        docObj.worked_minutes = calcWorkedMinutes(docObj);
+        docObj.overtime_minutes = calcOvertimeMinutes(otFrom, otTo, emp.category || 'S');
+
+        batch.set(doc(db, 'attendance', `${emp.id}_${date}`), docObj, { merge: true });
+        chunkWrites += 1;
+        imported += 1;
+      }
+
+      if (chunkWrites > 0) {
+        await batch.commit();
+      }
+    }
+
+    return { imported, skipped, errors: errors.slice(0, 10) };
   },
 
   bulkMarkSpecialStatus: async ({
@@ -1541,7 +1694,7 @@ export const api = {
       r.leaveDays ?? 0,
     ]);
 
-    const worksheet = XLSX.utils.aoa_to_sheet([headerRow, ...dataRows]);
+    const worksheet = XLSXStyle.utils.aoa_to_sheet([headerRow, ...dataRows]);
     worksheet['!cols'] = [
       { wch: 5 },  // Sr
       { wch: 9 },  // ID
@@ -1562,13 +1715,183 @@ export const api = {
       ...dataRows.map(() => ({ hpt: 20 })),
     ];
 
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, `Attendance ${report.month}`);
-    const wbOut = XLSX.write(workbook, { bookType: 'xlsx', type: 'array' });
+    const thinBorder = {
+      top: { style: 'thin', color: { rgb: 'CBD5E1' } },
+      bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
+      left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+      right: { style: 'thin', color: { rgb: 'CBD5E1' } },
+    };
+    const firstDayCol = 6;
+    const lastDayCol = firstDayCol + dayCols.length - 1;
+    const totalCols = headerRow.length;
+
+    // Style header row matching app UI
+    for (let c = 0; c < totalCols; c += 1) {
+      const addr = XLSXStyle.utils.encode_cell({ r: 0, c });
+      if (!worksheet[addr]) continue;
+      worksheet[addr].s = {
+        fill: { patternType: 'solid', fgColor: { rgb: '4F46E5' } },
+        font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: 'FFFFFF' } },
+        alignment: { horizontal: 'center', vertical: 'center', wrapText: true },
+        border: thinBorder,
+      };
+    }
+
+    // Style data rows and apply exact AttendanceCalendar colors to day cells
+    for (let rIdx = 0; rIdx < dataRows.length; rIdx += 1) {
+      const sheetRow = rIdx + 1;
+      for (let c = 0; c < totalCols; c += 1) {
+        const addr = XLSXStyle.utils.encode_cell({ r: sheetRow, c });
+        if (!worksheet[addr]) continue;
+        if (c >= firstDayCol && c <= lastDayCol) {
+          const st = getAttendanceStatusStyle(worksheet[addr].v);
+          worksheet[addr].s = st
+            ? {
+                fill: { patternType: 'solid', fgColor: { rgb: st.bgHex } },
+                font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: st.fgHex } },
+                alignment: { horizontal: 'center', vertical: 'center' },
+                border: thinBorder,
+              }
+            : {
+                font: { name: 'Calibri', sz: 10, color: { rgb: '334155' } },
+                alignment: { horizontal: 'center', vertical: 'center' },
+                border: thinBorder,
+              };
+        } else {
+          worksheet[addr].s = {
+            font: { name: 'Calibri', sz: 10, color: { rgb: '1E293B' } },
+            alignment: { horizontal: c === 3 || c === 4 || c === 5 ? 'left' : 'center', vertical: 'center' },
+            border: thinBorder,
+          };
+        }
+      }
+    }
+
+    const workbook = XLSXStyle.utils.book_new();
+    XLSXStyle.utils.book_append_sheet(workbook, worksheet, `Attendance ${report.month}`);
+    const wbOut = XLSXStyle.write(workbook, { bookType: 'xlsx', type: 'array' });
     const blob = new Blob([wbOut], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     });
     const filename = `attendance-${report.month}${department !== 'all' ? `-${department}` : ''}.xlsx`;
     await shareOrDownloadFile(blob, filename, 'HRAMS Attendance Sheet');
+  },
+
+  getGuardReportData: async ({ period = 'day', date } = {}) => {
+    const user = await requireCurrentUser();
+    if (user.role !== 'guard' && user.role !== 'hr') {
+      throw new Error('Security Guard or HR access required');
+    }
+    const anchorDate = normalizeDateStr(date || formatDateISO());
+    const [ay, am, ad] = anchorDate.split('-').map(Number);
+
+    let startDate = anchorDate;
+    let endDate = anchorDate;
+    let label = `End of Day Report (${anchorDate})`;
+
+    if (period === 'week') {
+      const endDt = new Date(Date.UTC(ay, am - 1, ad));
+      const startDt = new Date(endDt);
+      startDt.setUTCDate(endDt.getUTCDate() - 6);
+      startDate = startDt.toISOString().slice(0, 10);
+      endDate = anchorDate;
+      label = `End of Week Report (${startDate} to ${endDate})`;
+    } else if (period === 'month') {
+      const monthStr = anchorDate.slice(0, 7);
+      const lastDay = new Date(Date.UTC(ay, am, 0)).getUTCDate();
+      startDate = `${monthStr}-01`;
+      endDate = `${monthStr}-${String(lastDay).padStart(2, '0')}`;
+      label = `End of Month Report (${monthStr})`;
+    }
+
+    const [rawUsers, allAtt] = await Promise.all([
+      getAllDocs('users'),
+      getAllDocs('attendance'),
+    ]);
+    const employees = rawUsers
+      .filter((u) => u.role === 'employee')
+      .sort((a, b) =>
+        String(a.employee_code || a.name || '').localeCompare(
+          String(b.employee_code || b.name || ''),
+          undefined,
+          { numeric: true, sensitivity: 'base' }
+        )
+      );
+    const empMap = new Map(employees.map((e) => [e.id, e]));
+
+    const filteredAtt = allAtt
+      .filter((a) => {
+        const d = String(a.date || '');
+        return d >= startDate && d <= endDate && empMap.has(a.employee_id);
+      })
+      .sort((a, b) => {
+        if (a.date !== b.date) return String(b.date).localeCompare(String(a.date));
+        const ea = empMap.get(a.employee_id) || {};
+        const eb = empMap.get(b.employee_id) || {};
+        return String(ea.employee_code || '').localeCompare(String(eb.employee_code || ''), undefined, {
+          numeric: true,
+        });
+      });
+
+    const rows = filteredAtt.map((r) => {
+      const emp = empMap.get(r.employee_id) || {};
+      return {
+        employee_id: r.employee_id,
+        employee_code: emp.employee_code || '',
+        name: emp.name || 'Employee',
+        department: emp.department || '',
+        date: r.date || '',
+        status: r.status || 'present',
+        entry_time: r.entry_time || '',
+        exit_time: r.exit_time || '',
+        gate_pass_out: r.gate_pass_out || '',
+        gate_pass_in: r.gate_pass_in || '',
+        gate_pass_reason: r.gate_pass_reason || '',
+        late_minutes: Number(r.late_minutes || 0),
+        note: r.note || '',
+      };
+    });
+
+    const summary = {
+      period,
+      startDate,
+      endDate,
+      label,
+      totalEmployees: employees.length,
+      totalRecords: rows.length,
+      present: rows.filter((r) => r.status === 'present').length,
+      halfDay: rows.filter((r) => r.status === 'half_day').length,
+      absent: rows.filter((r) => r.status === 'absent').length,
+      leave: rows.filter((r) => r.status === 'leave').length,
+      gatePasses: rows.filter((r) => Boolean(r.gate_pass_out)).length,
+      gatePassesOpen: rows.filter((r) => Boolean(r.gate_pass_out) && !r.gate_pass_in).length,
+    };
+
+    return { rows, summary };
+  },
+
+  sendGuardReportToHR: async ({ period = 'day', date, summary }) => {
+    const user = await requireCurrentUser();
+    if (user.role !== 'guard' && user.role !== 'hr') {
+      throw new Error('Security Guard or HR access required');
+    }
+    const periodLabel =
+      period === 'month' ? 'End of Month' : period === 'week' ? 'End of Week' : 'End of Day';
+    const refDate = normalizeDateStr(date || formatDateISO());
+    const message = `${periodLabel} gate report submitted by ${user.name} (${user.employee_code || 'Security'}) for ${summary?.startDate || refDate}${
+      summary?.endDate && summary.endDate !== summary.startDate ? ` to ${summary.endDate}` : ''
+    }: ${summary?.present ?? 0} Present, ${summary?.halfDay ?? 0} Half Day, ${summary?.absent ?? 0} Absent, ${summary?.gatePasses ?? 0} Gate Pass(es).`;
+
+    await addDoc(collection(db, 'notifications'), {
+      recipient_role: 'hr',
+      type: 'guard_report',
+      title: `Security ${periodLabel} Report`,
+      message,
+      is_read: false,
+      sender_id: user.id,
+      sender_name: user.name,
+      created_at: new Date().toISOString(),
+    });
+    return { ok: true, message };
   },
 };

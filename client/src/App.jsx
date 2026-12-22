@@ -52,6 +52,7 @@ import PayrollView from './components/PayrollView';
 import SettingsPoliciesView from './components/SettingsPoliciesView';
 import ProfileModal from './components/ProfileModal';
 import BrandLogo from './components/BrandLogo';
+import SecurityGuardPortal from './components/SecurityGuardPortal';
 
 function formatLiveClock(date) {
   return date.toLocaleString('en-US', {
@@ -240,7 +241,7 @@ export default function App() {
   }, []);
 
   const loadShellData = async () => {
-    if (!user) return;
+    if (!user || user.role === 'guard') return;
     try {
       const stats = await api.getDashboardStats(7);
       if (user.role === 'hr') {
@@ -259,6 +260,14 @@ export default function App() {
       // ignore
     }
   };
+
+  useEffect(() => {
+    if (user?.role === 'guard') {
+      if (!['guard_attendance', 'guard_gatepasses', 'guard_reports'].includes(activeTab)) {
+        setActiveTab('guard_attendance');
+      }
+    }
+  }, [user, activeTab]);
 
   useEffect(() => {
     if (user) {
@@ -350,7 +359,8 @@ export default function App() {
   }
 
   const isHR = user.role === 'hr';
-  const isTeamLeader = !isHR && Boolean(user.is_team_leader);
+  const isGuard = user.role === 'guard';
+  const isTeamLeader = !isHR && !isGuard && Boolean(user.is_team_leader);
 
   const baseHrItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'MAIN' },
@@ -374,29 +384,41 @@ export default function App() {
       })
     : baseHrItems;
 
-  const navItems = isHR
-    ? orderedHrItems.filter((item) => !hiddenMenuIds.includes(item.id))
-    : [
-        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'MAIN' },
-        ...(isTeamLeader
-          ? [{ id: 'team_requests', label: 'Team Permissions', icon: Users, group: 'MAIN' }]
-          : []),
-        { id: 'attendance', label: 'My Attendance', icon: ClipboardCheck, group: 'MAIN' },
-        { id: 'gatepasses', label: 'Gate Passes', icon: DoorOpen, group: 'MAIN' },
-        { id: 'leaves', label: 'Leaves', icon: CalendarClock, group: 'MAIN' },
-        { id: 'requests', label: 'My Requests', icon: Inbox, group: 'MAIN' },
-        { id: 'notifications', label: 'Notifications', icon: Bell, group: 'SELF SERVICE' },
-        { id: 'my_payroll', label: 'My Payroll', icon: Wallet, group: 'SELF SERVICE' },
-        { id: 'documents', label: 'My Documents', icon: FolderOpen, group: 'SELF SERVICE' },
-        { id: 'profile', label: 'My Profile', icon: UserCog, group: 'SELF SERVICE' },
-        { id: 'support', label: 'Help & Support', icon: HelpCircle, group: 'SELF SERVICE' },
-      ];
+  const guardItems = [
+    { id: 'guard_attendance', label: 'In / Out Attendance', icon: ClipboardCheck, group: 'SECURITY GATE' },
+    { id: 'guard_gatepasses', label: 'Gate Passes', icon: DoorOpen, group: 'SECURITY GATE' },
+    { id: 'guard_reports', label: 'Reports & Send HR', icon: BarChart3, group: 'SECURITY GATE' },
+  ];
+
+  const navItems = isGuard
+    ? guardItems
+    : isHR
+      ? orderedHrItems.filter((item) => !hiddenMenuIds.includes(item.id))
+      : [
+          { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'MAIN' },
+          ...(isTeamLeader
+            ? [{ id: 'team_requests', label: 'Team Permissions', icon: Users, group: 'MAIN' }]
+            : []),
+          { id: 'attendance', label: 'My Attendance', icon: ClipboardCheck, group: 'MAIN' },
+          { id: 'gatepasses', label: 'Gate Passes', icon: DoorOpen, group: 'MAIN' },
+          { id: 'leaves', label: 'Leaves', icon: CalendarClock, group: 'MAIN' },
+          { id: 'requests', label: 'My Requests', icon: Inbox, group: 'MAIN' },
+          { id: 'notifications', label: 'Notifications', icon: Bell, group: 'SELF SERVICE' },
+          { id: 'my_payroll', label: 'My Payroll', icon: Wallet, group: 'SELF SERVICE' },
+          { id: 'documents', label: 'My Documents', icon: FolderOpen, group: 'SELF SERVICE' },
+          { id: 'profile', label: 'My Profile', icon: UserCog, group: 'SELF SERVICE' },
+          { id: 'support', label: 'Help & Support', icon: HelpCircle, group: 'SELF SERVICE' },
+        ];
 
   const activeNavLabel =
     (isHR ? orderedHrItems : navItems).find((n) => n.id === activeTab)?.label ||
-    'Dashboard';
+    (isGuard ? 'In / Out Attendance' : 'Dashboard');
 
-  const groups = isHR ? ['MAIN', 'WORKFORCE', 'INSIGHTS', 'ADMIN'] : ['MAIN', 'SELF SERVICE'];
+  const groups = isGuard
+    ? ['SECURITY GATE']
+    : isHR
+      ? ['MAIN', 'WORKFORCE', 'INSIGHTS', 'ADMIN']
+      : ['MAIN', 'SELF SERVICE'];
 
   const saveMenuConfig = (nextHidden, nextOrder) => {
     setHiddenMenuIds(nextHidden);
@@ -541,7 +563,7 @@ export default function App() {
                   <div>
                     <h1 className="font-bold text-base text-slate-900 leading-tight">HRAMS</h1>
                     <p className="text-[11px] text-slate-500">
-                      {isHR ? 'HR Portal' : 'Employee Portal'}
+                      {isHR ? 'HR Portal' : isGuard ? 'Security Gate Portal' : 'Employee Portal'}
                     </p>
                   </div>
                 </div>
@@ -687,12 +709,14 @@ export default function App() {
                   className={`inline-block mt-1 text-[11px] px-2 py-0.5 rounded-full font-bold ${
                     isHR
                       ? 'bg-indigo-600 text-white shadow-sm'
-                      : isTeamLeader
-                        ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                        : 'bg-emerald-100 text-emerald-700'
+                      : isGuard
+                        ? 'bg-amber-500 text-white shadow-sm'
+                        : isTeamLeader
+                          ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                          : 'bg-emerald-100 text-emerald-700'
                   }`}
                 >
-                  {isHR ? '★ HR' : isTeamLeader ? '★ Team Leader' : 'Employee'}
+                  {isHR ? '★ HR' : isGuard ? '★ Security' : isTeamLeader ? '★ Team Leader' : 'Employee'}
                   {user.employee_code ? ` · ${user.employee_code}` : ''}
                 </span>
               </div>
@@ -783,7 +807,7 @@ export default function App() {
           <div>
             <h1 className="font-bold text-sm text-slate-900 leading-none">HRAMS</h1>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              {user.name} ({isHR ? 'HR' : isTeamLeader ? `Team Leader · ${user.employee_code || ''}` : user.employee_code || 'Employee'})
+              {user.name} ({isHR ? 'HR' : isGuard ? `Security · ${user.employee_code || 'YYF-301'}` : isTeamLeader ? `Team Leader · ${user.employee_code || ''}` : user.employee_code || 'Employee'})
             </p>
           </div>
         </div>
@@ -977,12 +1001,20 @@ export default function App() {
                   className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold ${
                     isHR
                       ? 'bg-indigo-600 text-white shadow-sm'
-                      : isTeamLeader
-                        ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                        : 'bg-emerald-100 text-emerald-700'
+                      : isGuard
+                        ? 'bg-amber-500 text-white shadow-sm'
+                        : isTeamLeader
+                          ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                          : 'bg-emerald-100 text-emerald-700'
                   }`}
                 >
-                  {isHR ? '★ HR' : isTeamLeader ? `★ TL · ${user.employee_code || ''}` : user.employee_code || 'Employee'}
+                  {isHR
+                    ? '★ HR'
+                    : isGuard
+                      ? `★ Security · ${user.employee_code || 'SEC'}`
+                      : isTeamLeader
+                        ? `★ TL · ${user.employee_code || ''}`
+                        : user.employee_code || 'Employee'}
                 </span>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
               </button>
@@ -1051,7 +1083,18 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 pb-24 md:pb-8 max-w-6xl w-full mx-auto">
-          {activeTab === 'dashboard' && (
+          {isGuard && (
+            <SecurityGuardPortal
+              key={`guard-${refreshKey}`}
+              user={user}
+              activeTab={
+                ['guard_attendance', 'guard_gatepasses', 'guard_reports'].includes(activeTab)
+                  ? activeTab
+                  : 'guard_attendance'
+              }
+            />
+          )}
+          {!isGuard && activeTab === 'dashboard' && (
             <DashboardView
               key={`dash-${refreshKey}`}
               user={user}
@@ -1059,7 +1102,7 @@ export default function App() {
               onSelectEmployee={openEmployeeDetails}
             />
           )}
-          {activeTab === 'attendance' && (
+          {!isGuard && activeTab === 'attendance' && (
             <AttendanceView
               key={`att-${refreshKey}`}
               user={user}
@@ -1067,14 +1110,14 @@ export default function App() {
               onClearNavEmployee={() => setNavSelectedEmp(null)}
             />
           )}
-          {activeTab === 'gatepasses' && (
+          {!isGuard && activeTab === 'gatepasses' && (
             <GatePassesView
               key={`gp-${refreshKey}`}
               user={user}
               onSelectEmployee={openEmployeeDetails}
             />
           )}
-          {activeTab === 'leaves' && (
+          {!isGuard && activeTab === 'leaves' && (
             <LeavesView
               key={`leaves-${refreshKey}`}
               user={user}
@@ -1178,7 +1221,7 @@ export default function App() {
                 <div>
                   <p className="font-bold text-sm text-slate-900 leading-none">HRAMS</p>
                   <p className="text-[11px] text-slate-500 mt-0.5">
-                    {isHR ? 'HR Portal' : 'Employee Portal'}
+                    {isHR ? 'HR Portal' : isGuard ? 'Security Gate Portal' : 'Employee Portal'}
                   </p>
                 </div>
               </div>

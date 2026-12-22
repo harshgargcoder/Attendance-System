@@ -1069,7 +1069,7 @@ export default function DashboardView({ user, onNavigate, onSelectEmployee }) {
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  Excel (.csv)
+                  Excel (.xlsx)
                 </button>
                 <button
                   type="button"
